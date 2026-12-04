@@ -149,6 +149,41 @@ def test_rejects_missing_submission_settings_before_creating_pod(
     assert events == []  # ruff: ignore[assert] - pytest expectation.
 
 
+@pytest.mark.parametrize(
+    ("gpu_type_id", "cpu_type_id", "gpu_count", "volume_in_gb", "message"),
+    [
+        (None, None, 1, 0, "Exactly one"),
+        ("gpu-123", "cpu-123", 1, 0, "Exactly one"),
+        ("gpu-123", None, 0, 0, "GPU count"),
+        ("gpu-123", None, 1, -1, "volume"),
+        (None, "cpu-123", 2, 0, "GPU count"),
+        (None, "cpu-123", 1, 10, "CPU Pods do not support"),
+    ],
+)
+def test_rejects_invalid_compute_and_volume_options_before_creating_pod(  # ruff: ignore[too-many-arguments, too-many-positional-arguments] - pytest parametrization.
+    submission_options: SubmissionOptions,
+    gpu_type_id: str | None,
+    cpu_type_id: str | None,
+    gpu_count: int,
+    volume_in_gb: int,
+    message: str,
+) -> None:
+    """Reject invalid resource combinations and sizes before creating a Pod."""
+    events: list[tuple[object, ...]] = []
+    options = replace(
+        submission_options,
+        gpu_type_id=gpu_type_id,
+        cpu_type_id=cpu_type_id,
+        gpu_count=gpu_count,
+        volume_in_gb=volume_in_gb,
+    )
+
+    with pytest.raises(SubmissionError, match=message):
+        submit(options, manager=FakeManager(events), transport=FakeTransport(events))
+
+    assert events == []  # ruff: ignore[assert] - pytest expectation.
+
+
 def test_runs_wheel_and_cleans_up_after_nonzero_command(
     submission_options: SubmissionOptions,
 ) -> None:

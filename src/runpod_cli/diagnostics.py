@@ -2,6 +2,7 @@
 
 import shutil
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,6 +14,25 @@ from runpod_cli.read_api import RunpodReadAPI
 from runpod_cli.runner import is_digest_pinned
 
 
+def _compute_catalog_check(client: httpx.Client, key: str, gpu: str, cpu: str) -> tuple[str, str | None]:
+    kind = ResourceKind.GPU if gpu else ResourceKind.CPU
+    vcpus = 2
+    resource = gpu
+    if cpu:
+        parts = cpu.rsplit("-", 2)
+        resource = parts[0]
+        with suppress(IndexError, ValueError):
+            vcpus = int(parts[1])
+    label = "GPU catalog" if gpu else "CPU catalog"
+    try:
+        catalog = RunpodCatalog(client, key).list_resources(kind, vcpus=vcpus, include_unavailable=True)
+    except SubmissionRuntimeError as error:
+        return label, str(error)
+    category = "gpus" if gpu else "cpus"
+    message = None if any(row["id"] == resource for row in catalog[category]) else f"Configured {kind} not found"
+    return label, message
+
+
 def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx.Client) -> dict[str, str | None]:
     """Collect diagnostics without provisioning resources or revealing credentials.
 
@@ -22,13 +42,16 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
     key = env.get("RUNPOD_API_KEY", "").strip()
     template = env.get("RUNPOD_TEMPLATE_ID", "").strip()
     gpu = env.get("RUNPOD_GPU_TYPE", "").strip()
+    cpu = env.get("RUNPOD_CPU_TYPE_ID", "").strip()
+    selector_valid = bool(gpu) != bool(cpu)
+    compute_error = None if selector_valid else "Exactly one of RUNPOD_GPU_TYPE or RUNPOD_CPU_TYPE_ID is required"
     checks: dict[str, str | None] = {
         "Local uv": None if shutil.which("uv") else "uv not found on PATH",
         "Project": None if (project_dir / "pyproject.toml").is_file() else "Missing pyproject.toml",
         "API key": None if key else "Set RUNPOD_API_KEY",
         "Image": None if is_digest_pinned(env.get("RUNPOD_IMAGE", "")) else "Set digest-pinned RUNPOD_IMAGE",
         "Template ID": None if template else "Set RUNPOD_TEMPLATE_ID",
-        "GPU type": None if gpu else "Set RUNPOD_GPU_TYPE",
+        "Compute type": compute_error,
     }
     if not key:
         return checks
@@ -40,11 +63,9 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
         checks["Pod access"] = str(error)
     else:
         checks["Pod access"] = None
-    try:
-        catalog = RunpodCatalog(client, key).list_resources(ResourceKind.GPU, include_unavailable=True)
-        checks["GPU catalog"] = None if any(row["id"] == gpu for row in catalog["gpus"]) else "Configured GPU not found"
-    except SubmissionRuntimeError as error:
-        checks["GPU catalog"] = str(error)
+    if selector_valid:
+        label, error = _compute_catalog_check(client, key, gpu, cpu)
+        checks[label] = error
     try:
         keys = api.get("account/ssh-keys", scope="authentication:read").get("keys")
         checks["SSH public key"] = None if isinstance(keys, list) and keys else "No registered SSH public keys"
