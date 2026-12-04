@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import runpod
 
@@ -46,22 +46,31 @@ class RunpodSDKManager:
                 "the key is installed in the Pod for secure file transfer."
             )
             raise SubmissionError(message)
-        pod_options: dict[str, object] = {
-            "name": f"runpod-cli-{uuid.uuid4().hex[:8]}",
-            "image_name": options.image_ref,
-            "template_id": options.template_id,
-            "container_disk_in_gb": options.container_disk_gb,
-            "volume_in_gb": options.volume_in_gb,
-            "ports": "22/tcp",
-            "start_ssh": True,
-            "env": {"PUBLIC_KEY": str(public_key)},
-        }
         if options.gpu_type_id:
-            pod_options["gpu_type_id"] = options.gpu_type_id
-            pod_options["gpu_count"] = options.gpu_count
+            pod = runpod.create_pod(
+                name=f"runpod-cli-{uuid.uuid4().hex[:8]}",
+                image_name=options.image_ref,
+                gpu_type_id=options.gpu_type_id,
+                gpu_count=options.gpu_count,
+                template_id=options.template_id,
+                container_disk_in_gb=options.container_disk_gb,
+                volume_in_gb=options.volume_in_gb,
+                ports="22/tcp",
+                start_ssh=True,
+                env={"PUBLIC_KEY": str(public_key)},
+            )
         else:
-            pod_options["instance_id"] = options.cpu_type_id
-        pod = runpod.create_pod(**cast("Any", pod_options))
+            pod = runpod.create_pod(
+                name=f"runpod-cli-{uuid.uuid4().hex[:8]}",
+                image_name=options.image_ref,
+                instance_id=options.cpu_type_id,
+                template_id=options.template_id,
+                container_disk_in_gb=options.container_disk_gb,
+                volume_in_gb=options.volume_in_gb,
+                ports="22/tcp",
+                start_ssh=True,
+                env={"PUBLIC_KEY": str(public_key)},
+            )
         pod_id = pod.get("id")
         if not pod_id:
             message = "Runpod created a Pod without returning its ID."
