@@ -27,7 +27,11 @@ runpod-cli --help
 | `RUNPOD_API_KEY` | — | required |
 | `RUNPOD_IMAGE` | `--image` | required, pinned by `@sha256:` |
 | `RUNPOD_TEMPLATE_ID` | `--template-id` | required |
-| `RUNPOD_GPU_TYPE` | `--gpu-type` | required |
+| `RUNPOD_GPU_TYPE` | `--gpu-type` | choose one GPU or CPU selector |
+| `RUNPOD_CPU_TYPE_ID` | `--cpu-type` | choose one GPU or CPU selector |
+| `RUNPOD_GPU_COUNT` | `--gpu-count` | `1` |
+| `RUNPOD_VOLUME_IN_GB` | `--volume-in-gb` | `0` (does not override template storage) |
+| — | `--container-disk-gb` | `50` |
 | `RUNPOD_REMOTE_WORKDIR` | `--remote-workdir` | `/` |
 | `RUNPOD_REMOTE_PYTHON` | `--remote-python` | `python` |
 | `RUNPOD_REMOTE_UV` | `--remote-uv` | `uv` |
@@ -37,10 +41,15 @@ runpod-cli --help
 Wheel installation uses `uv pip install --no-deps`, so the selected image must already contain the project's dependencies. Write command artifacts to the configured remote output directory.
 
 ```bash
-runpod-cli submit --project-dir /path/to/project -- python -m example
+runpod-cli submit --project-dir /path/to/project --gpu-type "NVIDIA GeForce RTX 4090" \
+  --gpu-count 1 --volume-in-gb 50 -- python -m example
+# Or select a CPU instance:
+runpod-cli submit --project-dir /path/to/project --cpu-type cpu3g-4-16 -- python -m example
 ```
 
-## Resource discovery
+Select exactly one of `--gpu-type` and `--cpu-type` (or their environment variables). GPU count applies only to GPU Pods. `--volume-in-gb` applies to GPU Pods and is independent of the container disk. CPU Pods reject nonzero host-local persistent volume sizes; Runpod CPU Pods support container disks and network volumes. At `0`, the CLI does not send a volume override, so a GPU template can still supply its configured persistent storage. Select a template without a persistent mount to guarantee none. Private image registry credentials remain configured on the selected Runpod template.
+
+## Resource discovery and Pod management
 
 Use a Runpod API key with the `catalog:read` scope:
 
@@ -51,7 +60,11 @@ runpod-cli get-cpus --vcpus 8
 runpod-cli get-gpus --json
 ```
 
-The commands query the read-only Pod catalog and show resource IDs, hardware specifications, stock, and advertised hourly rates. CPU submission is not supported by this workflow.
+The commands query the read-only Pod catalog and show resource IDs, hardware specifications, stock, and advertised hourly rates. `get-pods` lists existing Pod metadata. The CLI-created fresh Pod is automatically terminated after submission; terminate another Pod explicitly by ID:
+
+```bash
+runpod-cli terminate POD_ID
+```
 
 ## Inspect and diagnose
 
@@ -61,7 +74,7 @@ runpod-cli get-pods --json
 runpod-cli doctor --project-dir /path/to/project
 ```
 
-`get-pods` lists existing Pod metadata without exposing container environment variables or SSH credentials. `doctor` checks local uv, project metadata, required settings, and read-only API access. Neither command creates, stops, or deletes Pods.
+`get-pods` lists existing Pod metadata without exposing container environment variables or SSH credentials. `doctor` checks local uv, project metadata, required settings, the configured CPU or GPU catalog entry, and read-only API access. These inspection commands do not change Pods.
 
 ## Develop
 

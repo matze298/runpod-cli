@@ -25,11 +25,14 @@ class SubmissionOptions:
     wheel_path: Path
     image_ref: str
     template_id: str
-    gpu_type_id: str
     command: tuple[str, ...]
     output_dir: Path
     remote_output_dir: PurePosixPath
     remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
+    gpu_type_id: str | None = None
+    cpu_type_id: str | None = None
+    gpu_count: int = 1
+    volume_in_gb: int = 0
     container_disk_gb: int = 50
     startup_timeout_seconds: float = 300
     poll_interval_seconds: float = 2
@@ -43,15 +46,29 @@ def is_digest_pinned(image_ref: str) -> bool:
     return len(digest) == SHA256_HEX_LENGTH and all(char in "0123456789abcdef" for char in digest)
 
 
-def _validate_options(options: SubmissionOptions) -> None:
+def _validate_options(options: SubmissionOptions) -> None:  # ruff: ignore[complex-structure, too-many-branches] - ordered validation checks.
     if not is_digest_pinned(options.image_ref):
         message = "Runpod image must be pinned by an @sha256: digest."
         raise SubmissionError(message)
     if not options.template_id.strip():
         message = "A Runpod template ID is required for private image access."
         raise SubmissionError(message)
-    if not options.gpu_type_id.strip():
-        message = "A Runpod GPU type ID is required."
+    has_gpu = bool(options.gpu_type_id and options.gpu_type_id.strip())
+    has_cpu = bool(options.cpu_type_id and options.cpu_type_id.strip())
+    if has_gpu == has_cpu:
+        message = "Exactly one of GPU type or CPU instance type must be provided."
+        raise SubmissionError(message)
+    if has_gpu and options.gpu_count < 1:
+        message = "GPU count must be positive."
+        raise SubmissionError(message)
+    if has_cpu and options.gpu_count != 1:
+        message = "GPU count can only be set for GPU submissions."
+        raise SubmissionError(message)
+    if has_cpu and options.volume_in_gb > 0:
+        message = "Runpod CPU Pods do not support a host-local persistent volume; set volume size to 0."
+        raise SubmissionError(message)
+    if options.volume_in_gb < 0:
+        message = "Persistent volume size cannot be negative."
         raise SubmissionError(message)
     if not options.command:
         message = "A command is required after '--'."

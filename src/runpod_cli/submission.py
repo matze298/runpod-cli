@@ -27,7 +27,32 @@ def _validate_remote_paths(remote_output_dir: str, remote_staging_dir: str, remo
         raise typer.BadParameter(message)
 
 
-def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-arguments] - CLI options.
+def _integer_setting(  # ruff: ignore[too-many-arguments] - generic setting parser.
+    option_value: int | None,
+    env: "Mapping[str, str]",
+    env_name: str,
+    *,
+    default: int,
+    minimum: int,
+    label: str,
+) -> int:
+    value = option_value
+    if value is None:
+        raw_value = env.get(env_name, "").strip()
+        if not raw_value:
+            return default
+        try:
+            value = int(raw_value)
+        except ValueError as error:
+            message = f"{env_name} must be an integer."
+            raise typer.BadParameter(message) from error
+    if value < minimum:
+        message = f"{label} must be at least {minimum}."
+        raise typer.BadParameter(message)
+    return value
+
+
+def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-arguments, complex-structure, too-many-branches, too-many-statements] - CLI options.
     context: typer.Context,
     project_dir: Annotated[
         Path,
@@ -39,6 +64,9 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
         typer.Option(help="Runpod template ID with container settings (or RUNPOD_TEMPLATE_ID)."),
     ] = None,
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID (or RUNPOD_GPU_TYPE).")] = None,
+    cpu_type: Annotated[str | None, typer.Option(help="Runpod CPU instance ID (or RUNPOD_CPU_TYPE_ID).")] = None,
+    gpu_count: Annotated[int | None, typer.Option(help="Number of GPUs requested.")] = None,
+    volume_in_gb: Annotated[int | None, typer.Option(help="Persistent volume size in GB.")] = None,
     output_dir: Annotated[Path, typer.Option(file_okay=False, show_default=True)] = Path("runpod-output"),
     remote_output_dir: Annotated[
         str, typer.Option(envvar="RUNPOD_REMOTE_OUTPUT_DIR", show_default=True)
@@ -75,9 +103,34 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     if not template_id.strip():
         message = "set --template-id or RUNPOD_TEMPLATE_ID for container configuration."
         raise typer.BadParameter(message)
-    gpu_type_id = gpu_type or env.get("RUNPOD_GPU_TYPE", "")
-    if not gpu_type_id.strip():
-        message = "set --gpu-type or RUNPOD_GPU_TYPE."
+    if gpu_type is not None and cpu_type is not None:
+        message = "Choose exactly one of --gpu-type or --cpu-type, not both."
+        raise typer.BadParameter(message)
+    if gpu_type is not None:
+        gpu_type_id, cpu_type_id = gpu_type.strip(), ""
+    elif cpu_type is not None:
+        gpu_type_id, cpu_type_id = "", cpu_type.strip()
+    else:
+        gpu_type_id = env.get("RUNPOD_GPU_TYPE", "").strip()
+        cpu_type_id = env.get("RUNPOD_CPU_TYPE_ID", "").strip()
+    if bool(gpu_type_id) == bool(cpu_type_id):
+        message = "Configure exactly one of RUNPOD_GPU_TYPE or RUNPOD_CPU_TYPE_ID."
+        raise typer.BadParameter(message)
+    if not gpu_type_id and gpu_type is None:
+        # A CPU selection should not inherit an unrelated GPU count from the environment.
+        gpu_count = 1 if gpu_count is None else gpu_count
+        if gpu_count != 1:
+            message = "CPU submissions require a GPU count of 1."
+            raise typer.BadParameter(message)
+    elif gpu_count is None:
+        gpu_count = _integer_setting(None, env, "RUNPOD_GPU_COUNT", default=1, minimum=1, label="GPU count")
+    else:
+        gpu_count = _integer_setting(gpu_count, env, "RUNPOD_GPU_COUNT", default=1, minimum=1, label="GPU count")
+    volume_in_gb = _integer_setting(
+        volume_in_gb, env, "RUNPOD_VOLUME_IN_GB", default=0, minimum=0, label="Persistent volume size"
+    )
+    if cpu_type_id and volume_in_gb > 0:
+        message = "Runpod CPU Pods do not support a host-local persistent volume; set --volume-in-gb to 0."
         raise typer.BadParameter(message)
     api_key = env.get("RUNPOD_API_KEY", "")
     if not api_key:
@@ -99,7 +152,10 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
             wheel_path=wheel_path,
             image_ref=image_ref,
             template_id=template_id,
-            gpu_type_id=gpu_type_id,
+            gpu_type_id=gpu_type_id or None,
+            cpu_type_id=cpu_type_id or None,
+            gpu_count=gpu_count,
+            volume_in_gb=volume_in_gb,
             command=tuple(command),
             output_dir=output_dir.resolve(),
             remote_output_dir=PurePosixPath(remote_output_dir),
@@ -109,7 +165,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
         )
         typer.echo(
             f"Image: {submission_options.image_ref}\n"
-            f"GPU: {submission_options.gpu_type_id}\n"
+            f"Compute: {submission_options.gpu_type_id or submission_options.cpu_type_id}\n"
             f"Project: {submission_options.project_dir}\n"
             f"Command: {' '.join(submission_options.command)}"
         )

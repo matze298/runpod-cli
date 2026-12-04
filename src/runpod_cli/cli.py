@@ -16,6 +16,7 @@ from runpod_cli.catalog import Cloud, ResourceKind, RunpodCatalog
 from runpod_cli.diagnostics import check_configuration
 from runpod_cli.errors import SubmissionRuntimeError
 from runpod_cli.read_api import RunpodReadAPI
+from runpod_cli.sdk import RunpodSDKManager
 from runpod_cli.submission import submit_command
 
 app = typer.Typer(help="Discover resources and submit workloads to Runpod.", pretty_exceptions_show_locals=False)
@@ -165,6 +166,26 @@ def get_pods(
     Console().print(table)
     if not records:
         typer.echo("No Pods found.")
+
+
+@app.command()
+def terminate(pod_id: str) -> None:
+    """Terminate an existing Pod by ID.
+
+    Raises:
+        BadParameter: The API key is missing.
+        Exit: Runpod failed to terminate the Pod.
+    """
+    api_key = os.environ.get("RUNPOD_API_KEY", "").strip()
+    if not api_key:
+        message = "Set RUNPOD_API_KEY before terminating a Pod."
+        raise typer.BadParameter(message)
+    try:
+        RunpodSDKManager(api_key).terminate(pod_id)
+    except Exception as error:
+        typer.echo(f"Could not terminate Pod {pod_id}: {error}", err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"Terminated Pod {pod_id}.")
 
 
 @app.command()
