@@ -40,6 +40,16 @@ Wheel installation uses `uv pip install --no-deps`, so the selected image must a
 runpod-cli submit --project-dir /path/to/project -- python -m example
 ```
 
+## Manual integration check
+
+To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:
+
+```bash
+bash scripts/manual_hello_world.sh
+```
+
+This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
+
 ## Resource discovery
 
 Use a Runpod API key with the `catalog:read` scope:
