@@ -49,6 +49,26 @@ runpod-cli submit --project-dir /path/to/project --cpu-type cpu3g-4-16 -- python
 
 Select exactly one of `--gpu-type` and `--cpu-type` (or their environment variables). GPU count applies only to GPU Pods. `--volume-in-gb` applies to GPU Pods and is independent of the container disk. CPU Pods reject nonzero host-local persistent volume sizes; Runpod CPU Pods support container disks and network volumes. At `0`, the CLI does not send a volume override, so a GPU template can still supply its configured persistent storage. Select a template without a persistent mount to guarantee none. Private image registry credentials remain configured on the selected Runpod template.
 
+## Manual integration check
+
+To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:
+
+```bash
+bash scripts/manual_hello_world.sh
+```
+
+This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
+
+## Manual integration check
+
+To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:
+
+```bash
+bash scripts/manual_hello_world.sh
+```
+
+This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
+
 ## Resource discovery and Pod management
 
 Use a Runpod API key with the `catalog:read` scope:
