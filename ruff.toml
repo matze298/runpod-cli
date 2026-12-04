@@ -1,7 +1,0 @@
-line-length = 120
-ignore = [
-    "G004", # Allow f-strings in logs
-]
-
-[lint.per-file-ignores]
-"tests/**" = ["S101"] # Allow assert statements in tests

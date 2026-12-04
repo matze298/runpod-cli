@@ -1,29 +1,52 @@
-files = "\\.py$"
-verbose = true
-
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
 rev = "v6.0.0"
-hooks = [
-    { id = "check-yaml" },
-    { id = "end-of-file-fixer" },
-    { id = "trailing-whitespace" },
-    { id = "check-added-large-files" },
-]
 
-[[repos]]
-repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.15.0"
-hooks = [
-    # Run the linter.
-    { id = "ruff-check", args = ["--fix"], types_or = ["python", "pyi"] },
+[[repos.hooks]]
+id = "check-yaml"
 
-    # Run the formatter.
-    { id = "ruff-format", types_or = ["python", "pyi"] },
-]
+[[repos.hooks]]
+id = "end-of-file-fixer"
+
+[[repos.hooks]]
+id = "trailing-whitespace"
+
+[[repos.hooks]]
+id = "check-added-large-files"
 
 [[repos]]
 repo = "local"
-hooks = [
-    { id = "ty", name = "Type check with ty", entry = "uvx ty check", language = "system", pass_filenames = false },
-]
+
+[[repos.hooks]]
+id = "ruff-check"
+name = "Ruff lint (fix)"
+entry = "uv run ruff check --fix"
+language = "system"
+types_or = ["python", "pyi"]
+priority = 10
+
+[[repos.hooks]]
+id = "ty"
+name = "ty type check (fix)"
+entry = "uv run ty check --fix"
+language = "system"
+types_or = ["python", "pyi"]
+pass_filenames = false
+priority = 20
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "Ruff format"
+entry = "uv run ruff format"
+language = "system"
+types_or = ["python", "pyi"]
+priority = 30
+
+[[repos.hooks]]
+id = "declared-dependencies"
+name = "Check declared package imports"
+entry = "uv run scripts/check_dependencies.py"
+language = "system"
+pass_filenames = false
+always_run = true
+priority = 40
