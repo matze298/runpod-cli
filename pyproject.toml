@@ -1,11 +1,70 @@
 [project]
-name = "runpod_tools"
-version = "0.0.1"
-description = "Tool to submit Dockerized jobs to RunPod via python."
-dependencies = ["runpod>=1.0.0"]
-optional-dependencies = { dev = ["prek", "ruff", "ty"], "test" = ["pytest"] }
-requires-python = ">=3.10"
+name = "runpod-cli"
+version = "0.1.0"
+description = "Submit commands to fresh Runpod Pods from local Python projects"
+requires-python = ">=3.11"
+dependencies = [
+  "typer>=0.29.3",
+  "runpod>=2,<3",
+  "paramiko",
+  "httpx",
+  "rich",
+  "python-dotenv",
+]
+
+[project.scripts]
+runpod-cli = "runpod_cli.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff", "prek>=0.5.0", "ty>=0.0.113", "packaging"]
 
 [build-system]
-requires = ["uv_build>=0.11.0,<0.12"]
+requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv]
+default-groups = "all"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["ALL"]
+preview = true
+ignore = [
+  "D203",   # Google style does not require a blank line before class docstrings.
+  "D213",   # Google style places the summary on the first line.
+  "COM812", # Ruff formatter owns trailing commas.
+  "ISC001", # Avoid conflicts with formatter-managed implicit string concatenation.
+  "Q000",   # Ruff formatter owns inline string quote style.
+  "Q001",   # Ruff formatter owns multiline string quote style.
+  "Q002",   # Ruff formatter owns docstring quote style.
+  "Q003",   # Ruff formatter owns quote escaping.
+  "W191",   # Ruff formatter owns indentation.
+  "CPY001", # No copyright header policy is set for this standalone library.
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "warn"
+unsound-assignment = "error"
+unsound-return = "error"
+unsound-yield = "error"
+unsupported-dynamic-base = "warn"
+division-by-zero = "warn"
+possibly-missing-attribute = "warn"
+possibly-missing-import = "warn"
+
+[tool.ty.analysis]
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
