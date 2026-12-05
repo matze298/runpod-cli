@@ -26,7 +26,6 @@ def submission_options(tmp_path: Path) -> SubmissionOptions:
         image_ref="ghcr.io/org/repo-runpod-base@sha256:" + "a" * 64,
         template_id="template-123",
         gpu_type_id="NVIDIA GeForce RTX 4090",
-        command=("python", "-m", "example"),
         output_dir=tmp_path / "outputs",
         remote_output_dir=PurePosixPath("/runpod-outputs"),
         container_disk_gb=50,

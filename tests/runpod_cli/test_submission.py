@@ -41,9 +41,7 @@ def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypat
     }
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(
-        app, ["submit", "--project-dir", str(tmp_path), "--", "python", "-m", "example"], obj=environment
-    )
+    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before building
     assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
@@ -77,7 +75,7 @@ def test_missing_runpod_settings_fail_before_packaging_source(
     environment.pop(missing_key)
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path), "--", "python"], obj=environment)
+    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation reports the setting before building
     assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
@@ -102,20 +100,22 @@ def test_missing_project_metadata_fails_before_packaging_source(
     }
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path), "--", "python"], obj=environment)
+    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before packaging project source
     assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
 
 
-def test_packages_selected_project_and_preserves_remote_command(
+def test_selects_project_bootstrap_and_passes_options_to_submit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Package the selected project and pass the command to submit."""
+    """Package the selected project and pass its bootstrap script to submit."""
     # GIVEN a valid local project and Runpod configuration
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "pyproject.toml").write_text("[project]\nname='demo'\nversion='0.1.0'\n")
+    bootstrap_script = project_dir / "runpod_bootstrap.sh"
+    bootstrap_script.write_text("#!/bin/sh\nexit 0\n")
     environment = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
@@ -147,7 +147,7 @@ def test_packages_selected_project_and_preserves_remote_command(
     monkeypatch.setattr(submission, "RunpodSSHTransport", fake_transport)
     monkeypatch.setattr(submission, "submit", fake_submit)
 
-    # WHEN a command is submitted with a GPU override
+    # WHEN the project bootstrap is submitted with a GPU override
     result = CliRunner().invoke(
         app,
         [
@@ -164,23 +164,17 @@ def test_packages_selected_project_and_preserves_remote_command(
             "/opt/bin/uv",
             "--remote-staging-dir",
             "/scratch/staging",
-            "--",
-            "python",
-            "-m",
-            "demo.train",
-            "--epochs",
-            "2",
         ],
         obj=environment,
     )
 
-    # THEN the selected project and command reach the runner
+    # THEN the selected project and bootstrap script reach the runner
     assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
     assert packaged[0][0] == project_dir  # ruff: ignore[assert] - pytest expectation.
     options = submitted[0]
     assert options.template_id is None  # ruff: ignore[assert] - public images do not require a template.
-    assert options.command == ("python", "-m", "demo.train", "--epochs", "2")  # ruff: ignore[assert] - pytest expectation.
     assert options.gpu_type_id == "gpu-override"  # ruff: ignore[assert] - pytest expectation.
+    assert options.bootstrap_script_path == bootstrap_script  # ruff: ignore[assert] - pytest expectation.
     assert options.remote_staging_dir.as_posix() == "/scratch/staging"  # ruff: ignore[assert] - pytest expectation.
     assert str(transport_settings[0]["workdir"]) == "/custom/work"  # ruff: ignore[assert] - pytest expectation.
     assert transport_settings[0]["python"] == "/opt/venv/bin/python"  # ruff: ignore[assert] - pytest expectation.

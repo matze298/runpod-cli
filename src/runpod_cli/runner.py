@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class SubmissionOptions:
-    """Immutable configuration for one remote command."""
+    """Immutable configuration for one remote bootstrap run."""
 
     project_dir: Path
     source_archive_path: Path
@@ -34,7 +34,6 @@ class SubmissionOptions:
     image_ref: str
     template_id: str | None
     gpu_type_id: str
-    command: tuple[str, ...]
     output_dir: Path
     remote_output_dir: PurePosixPath
     remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
@@ -58,9 +57,6 @@ def _validate_options(options: SubmissionOptions) -> None:
         raise SubmissionError(message)
     if not options.gpu_type_id.strip():
         message = "A Runpod GPU type ID is required."
-        raise SubmissionError(message)
-    if not options.command:
-        message = "A command is required after '--'."
         raise SubmissionError(message)
     for label, path in (
         ("Source archive", options.source_archive_path),
@@ -134,7 +130,7 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
     """Run a source project on a new Pod, download outputs, and stop the Pod.
 
     Returns:
-        The remote command's exit code.
+        The bootstrap script's exit code.
 
     Raises:
         SubmissionRuntimeError: If stopping the Pod fails.
@@ -166,7 +162,7 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
         output_name = output_dir.name or "runpod-output"
         log_root = output_dir.parent / f"{output_name}-logs"
         log_dir = log_root / pod_id
-        exit_code = transport.run_with_logs(pod_id, ("sh", str(remote_bootstrap), *options.command), log_dir)
+        exit_code = transport.run_with_logs(pod_id, ("sh", str(remote_bootstrap)), log_dir)
         transport.download_output(pod_id, options.remote_output_dir, options.output_dir)
     except BaseException as error:
         if pod_id is not None:

@@ -15,23 +15,13 @@ from runpod_cli.ssh import RunpodSSHTransport
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-DEFAULT_BOOTSTRAP_SCRIPT = """#!/bin/sh
-set -eu
-uv_bin=${RUNPOD_CLI_UV:-uv}
-"$uv_bin" sync --locked --inexact --no-dev
-exec "$uv_bin" run --locked --no-sync -- "$@"
-"""
-
 
 def _validate_remote_paths(remote_output_dir: str, remote_staging_dir: str, remote_workdir: str) -> None:
-    for value in (remote_output_dir, remote_staging_dir):
+    for value in (remote_output_dir, remote_staging_dir, remote_workdir):
         path = PurePosixPath(value)
         if not path.is_absolute() or path == PurePosixPath("/") or ".." in path.parts:
-            message = "Remote output and staging directories must be absolute non-root paths without '..'."
+            message = "Remote output, staging, and work directories must be absolute non-root paths without '..'."
             raise typer.BadParameter(message)
-    if not PurePosixPath(remote_workdir).is_absolute():
-        message = "Remote working directory must be absolute."
-        raise typer.BadParameter(message)
 
 
 def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-arguments] - CLI options.
@@ -75,17 +65,13 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
         float | None,
         typer.Option(help="Optional startup deadline in seconds; waits indefinitely by default."),
     ] = None,
-    command: Annotated[list[str] | None, typer.Argument()] = None,
 ) -> None:
-    """Run COMMAND remotely, retrieve outputs, and stop the Pod for inspection.
+    """Run the project's bootstrap script, retrieve outputs, and stop the Pod for inspection.
 
     Raises:
         BadParameter: If required settings or paths are invalid.
     """
     env = os.environ if context.obj is None else cast("Mapping[str, str]", context.obj)
-    if not command:
-        message = "provide a command after '--'."
-        raise typer.BadParameter(message)
     if startup_timeout is not None and startup_timeout <= 0:
         message = "startup timeout must be greater than zero when set."
         raise typer.BadParameter(message)
@@ -107,28 +93,31 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     if not is_digest_pinned(image_ref):
         message = "Runpod image must be pinned by an @sha256: digest."
         raise typer.BadParameter(message)
-    if not (project_dir / "pyproject.toml").is_file():
-        message = f"project directory has no pyproject.toml: {project_dir}"
+    project_root = project_dir.resolve()
+    if not (project_root / "pyproject.toml").is_file():
+        message = f"project directory has no pyproject.toml: {project_root}"
+        raise typer.BadParameter(message)
+
+    bootstrap_script_path = (bootstrap_script or project_root / "runpod_bootstrap.sh").resolve()
+    if not bootstrap_script_path.is_file():
+        message = (
+            f"no bootstrap script found at {bootstrap_script_path}; create project-root runpod_bootstrap.sh "
+            "or pass --bootstrap-script PATH."
+        )
         raise typer.BadParameter(message)
 
     _validate_remote_paths(remote_output_dir, remote_staging_dir, remote_workdir)
 
     with tempfile.TemporaryDirectory(prefix="runpod-submit-") as temp_dir:
         temp_path = Path(temp_dir)
-        source_archive_path = build_source_archive(project_dir, temp_path / "project.tar.gz")
-        if bootstrap_script is None:
-            bootstrap_script_path = temp_path / "bootstrap.sh"
-            bootstrap_script_path.write_text(DEFAULT_BOOTSTRAP_SCRIPT, encoding="utf-8")
-        else:
-            bootstrap_script_path = bootstrap_script.resolve()
+        source_archive_path = build_source_archive(project_root, temp_path / "project.tar.gz")
         submission_options = SubmissionOptions(
-            project_dir=project_dir.resolve(),
+            project_dir=project_root,
             source_archive_path=source_archive_path,
             bootstrap_script_path=bootstrap_script_path,
             image_ref=image_ref,
             template_id=template_id,
             gpu_type_id=gpu_type_id,
-            command=tuple(command),
             output_dir=output_dir.resolve(),
             remote_output_dir=PurePosixPath(remote_output_dir),
             remote_staging_dir=PurePosixPath(remote_staging_dir),
@@ -140,7 +129,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
             f"Image: {submission_options.image_ref}\n"
             f"GPU: {submission_options.gpu_type_id}\n"
             f"Project: {submission_options.project_dir}\n"
-            f"Command: {' '.join(submission_options.command)}"
+            f"Bootstrap: {bootstrap_script_path}"
         )
         transport = RunpodSSHTransport(
             workdir=PurePosixPath(remote_workdir),

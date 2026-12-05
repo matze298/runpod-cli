@@ -34,8 +34,7 @@ uv run --project "${REPO_ROOT}" runpod-cli submit \
   --image "${RUNPOD_IMAGE}" \
   --gpu-type "${RUNPOD_GPU_TYPE}" \
   --output-dir "${OUTPUT_DIR}" \
-  --remote-output-dir /runpod-outputs \
-  -- python -c 'from pathlib import Path; output = Path("/runpod-outputs/hello-world.txt"); output.write_text("Hello from Runpod!\n", encoding="utf-8"); print("Hello from Runpod!")'
+  --remote-output-dir /runpod-outputs
 
 printf '\nDownloaded marker: %s\n' "${OUTPUT_DIR}/hello-world.txt"
 cat "${OUTPUT_DIR}/hello-world.txt"

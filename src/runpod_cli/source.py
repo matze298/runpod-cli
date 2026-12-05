@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import tarfile
 from typing import TYPE_CHECKING
 
@@ -14,42 +15,79 @@ if TYPE_CHECKING:
 
     from pathspec import Pattern
 
-_PROTECTED_EXCLUDES = PathSpec.from_lines(
-    "gitignore",
-    (
-        ".git/",
-        ".env",
-        ".env.*",
-        "**/.env",
-        "**/.env.*",
-        "*.pem",
-        "**/*.pem",
-        "*.key",
-        "**/*.key",
-        ".ssh/",
-        ".aws/",
-    ),
-)
-_DEFAULT_EXCLUDES = (
-    ".venv/",
-    "venv/",
-    "env/",
-    "__pycache__/",
-    ".pytest_cache/",
-    ".ruff_cache/",
-    ".mypy_cache/",
-    ".tox/",
-    ".nox/",
-    "dist/",
-    "build/",
-    "*.egg-info/",
-    "runpod-output/",
-    "runpod-output-logs/",
-)
+logger = logging.getLogger(__name__)
+
+DEFAULT_RUNPODIGNORE = """# Files omitted from the source snapshot uploaded to Runpod.
+# Review and edit these patterns for this project; this file is authoritative.
+
+# Credentials and local configuration
+.env*
+**/.env*
+.ssh/
+.aws/
+*.pem
+**/*.pem
+*.key
+**/*.key
+id_rsa
+id_ed25519
+*.p12
+*.pfx
+
+# Version control and local Python environments
+.git/
+.venv/
+venv/
+env/
+
+# Caches and generated files
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
+dist/
+build/
+*.egg-info/
+runpod-output/
+runpod-output-logs/
+"""
+
+
+def ensure_runpodignore(project_dir: Path) -> Path:
+    """Create the default `.runpodignore` if the project does not have one.
+
+    Returns:
+        The project's ignore file, preserving any existing contents.
+
+    Raises:
+        SubmissionError: If the project directory is invalid or the file cannot be created.
+    """
+    root = project_dir.resolve()
+    if not root.is_dir():
+        message = f"Project directory does not exist: {project_dir}"
+        raise SubmissionError(message)
+    ignore_file = root / ".runpodignore"
+    try:
+        with ignore_file.open("x", encoding="utf-8") as file:
+            file.write(DEFAULT_RUNPODIGNORE)
+        logger.info(
+            "Created %s with default source exclusions; review or customize it for future submissions.",
+            ignore_file,
+        )
+    except FileExistsError:
+        if not ignore_file.is_file():
+            message = f"Project ignore path is not a file: {ignore_file}"
+            raise SubmissionError(message) from None
+    except OSError as error:
+        message = f"Could not create default ignore file {ignore_file}: {error}"
+        raise SubmissionError(message) from error
+    return ignore_file
 
 
 def build_source_archive(project_dir: Path, archive_path: Path) -> Path:
-    """Archive project files, applying `.runpodignore` and safe default exclusions.
+    """Archive project files, applying only the project's `.runpodignore` patterns.
 
     Returns:
         The created gzip-compressed tar archive.
@@ -65,9 +103,13 @@ def build_source_archive(project_dir: Path, archive_path: Path) -> Path:
         message = f"Project directory has no pyproject.toml: {root}"
         raise SubmissionError(message)
 
-    ignore_file = root / ".runpodignore"
-    patterns = ignore_file.read_text(encoding="utf-8").splitlines() if ignore_file.is_file() else []
-    project_excludes = PathSpec.from_lines("gitignore", [*_DEFAULT_EXCLUDES, *patterns])
+    ignore_file = ensure_runpodignore(root)
+    try:
+        patterns = ignore_file.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        message = f"Could not read project ignore file {ignore_file}: {error}"
+        raise SubmissionError(message) from error
+    project_excludes = PathSpec.from_lines("gitignore", patterns)
 
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -100,7 +142,7 @@ def _is_excluded(
     project_excludes: PathSpec[Pattern],
 ) -> bool:
     candidate = f"{relative}/" if is_directory else relative
-    return _PROTECTED_EXCLUDES.match_file(candidate) or project_excludes.match_file(candidate)
+    return project_excludes.match_file(candidate)
 
 
 def _symlink_stays_in_project(path: Path, root: Path) -> bool:

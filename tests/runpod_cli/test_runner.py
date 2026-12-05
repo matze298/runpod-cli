@@ -129,7 +129,6 @@ def test_rejects_image_without_digest_before_creating_pod(
     ("field", "value", "message"),
     [
         ("gpu_type_id", "", "GPU type"),
-        ("command", (), "command"),
     ],
 )
 def test_rejects_missing_submission_settings_before_creating_pod(
@@ -148,11 +147,11 @@ def test_rejects_missing_submission_settings_before_creating_pod(
     assert events == []  # ruff: ignore[assert] - pytest expectation.
 
 
-def test_runs_source_project_and_cleans_up_after_nonzero_command(
+def test_runs_bootstrap_and_cleans_up_after_nonzero_exit(
     submission_options: SubmissionOptions,
 ) -> None:
-    """Retrieve results and stop the Pod even when the command exits nonzero."""
-    # GIVEN a valid submission whose remote command exits nonzero
+    """Retrieve results and stop the Pod even when the bootstrap exits nonzero."""
+    # GIVEN a valid submission whose bootstrap exits nonzero
     events: list[tuple[object, ...]] = []
 
     # WHEN the submission completes
@@ -175,6 +174,7 @@ def test_runs_source_project_and_cleans_up_after_nonzero_command(
         "download",
         "stop",
     ]
+    assert events[6][2] == ("sh", "/runpod-cli-staging/bootstrap.sh")  # ruff: ignore[assert] - pytest expectation.
 
 
 def test_stops_pod_when_startup_times_out(
