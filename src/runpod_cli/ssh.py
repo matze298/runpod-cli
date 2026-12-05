@@ -144,8 +144,10 @@ class RunpodSSHTransport:
                     path_dirs.append(uv_path.parent)
                 path_prefix = f"export PATH={shlex.quote(':'.join(map(str, path_dirs)))}:$PATH && " if path_dirs else ""
                 uv_setting = f"export RUNPOD_CLI_UV={shlex.quote(self.uv)} && "
+                python_setting = f"export RUNPOD_CLI_PYTHON={shlex.quote(self.python)} && "
                 remote_command = (
-                    f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{uv_setting}{shlex.join(command)}"
+                    f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{uv_setting}{python_setting}"
+                    f"{shlex.join(command)}"
                 )
                 _stdin, stdout, _stderr = connection.ssh.exec_command(remote_command)
                 channel = stdout.channel

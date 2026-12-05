@@ -56,6 +56,8 @@ The CLI uploads source files from `--project-dir`, excluding patterns in its pro
 
 The project-root `runpod_bootstrap.sh` is the remote entrypoint. It runs with no arguments from the remote project directory through POSIX `sh`, and owns dependency setup and workload execution. Use `--bootstrap-script` or `RUNPOD_BOOTSTRAP_SCRIPT` to select another script. For uv-managed projects, a bootstrap can run `uv sync --locked --inexact --no-dev` followed by `uv run --locked --no-sync ...`. uv uses the environment selected by the image's `UV_PROJECT_ENVIRONMENT`, or creates `.venv` in the remote project directory. When an image's venv already has the locked dependencies, sync reuses them and installs the project source; `--inexact` preserves extra image packages. The default remote project directory is `/runpod-cli-project`.
 
+The hello-world bootstrap passes an explicit interpreter to uv: `UV_PYTHON` takes priority, then an existing `UV_PROJECT_ENVIRONMENT/bin/python`, then the interpreter selected by `--remote-python`. This lets uv use the container's Python 3.12.3 when the project's `requires-python` range allows it, instead of downloading the exact `.python-version` pin of 3.12.16. Projects with exact runtime requirements should pin the matching interpreter in their image or bootstrap.
+
 ```bash
 runpod-cli submit --project-dir /path/to/project
 ```
