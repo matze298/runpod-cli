@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import TextIO, cast
 
 from paramiko import SSHException
 from runpod.cli.utils.ssh_cmd import SSHConnection
@@ -16,6 +16,16 @@ from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 from runpod_cli.runner import DEFAULT_REMOTE_STAGING_DIR
 
 _DEFAULT_WORKDIR = PurePosixPath("/")
+
+
+def _forward_output(chunk: bytes, stream: TextIO, log_file: TextIO | None) -> None:
+    """Forward one SSH output chunk to the terminal and optional local log."""
+    output = chunk.decode(errors="replace")
+    stream.write(output)
+    stream.flush()
+    if log_file is not None:
+        log_file.write(output)
+        log_file.flush()
 
 
 class RunpodSSHTransport:
@@ -34,6 +44,7 @@ class RunpodSSHTransport:
         self.python = python
         self.uv = uv
         self.staging_dir = staging_dir
+        self._run_log_directory: Path | None = None
 
     @staticmethod
     def _connection(pod_id: str) -> SSHConnection:
@@ -54,7 +65,7 @@ class RunpodSSHTransport:
             return False
 
     def upload(self, pod_id: str, local_path: Path, remote_path: PurePosixPath) -> None:
-        """Upload the wheel over authenticated SFTP.
+        """Upload one source or bootstrap file over authenticated SFTP.
 
         Raises:
             SubmissionRuntimeError: If the remote staging directory cannot be created.
@@ -69,25 +80,29 @@ class RunpodSSHTransport:
                 raise SubmissionRuntimeError(message)
             connection.put_file(str(local_path), str(remote_path))
 
-    def install_wheel(self, pod_id: str, remote_path: PurePosixPath) -> None:
-        """Install the uploaded wheel without resolving undeclared dependencies.
+    def prepare_project(self, pod_id: str, archive_path: PurePosixPath, remote_workdir: PurePosixPath) -> None:
+        """Extract the source snapshot into the remote project directory.
 
         Raises:
-            SubmissionRuntimeError: If the remote install fails.
+            SubmissionRuntimeError: If project extraction fails.
         """
         command = (
-            self.uv,
-            "pip",
-            "install",
-            "--python",
-            self.python,
-            "--no-deps",
-            str(remote_path),
+            "sh",
+            "-c",
+            'mkdir -m 700 -p "$1" && tar -xzf "$2" -C "$1" --no-same-owner',
+            "runpod-cli",
+            str(remote_workdir),
+            str(archive_path),
         )
-        result = self.run(pod_id, command)
-        if result != 0:
-            message = f"Remote wheel installation failed with exit code {result}."
-            raise SubmissionRuntimeError(message)
+        with self._connection(pod_id) as connection:
+            _stdin, stdout, stderr = connection.ssh.exec_command(shlex.join(command))
+            result = cast("int", stdout.channel.recv_exit_status())
+            if result:
+                detail = stderr.read().decode(errors="replace").strip()
+                message = f"Remote project extraction failed with exit code {result}"
+                if detail:
+                    message = f"{message}: {detail}"
+                raise SubmissionRuntimeError(message)
 
     def prepare_output(self, pod_id: str, remote_path: PurePosixPath) -> None:
         """Create the requested output directory with user-only permissions.
@@ -115,24 +130,53 @@ class RunpodSSHTransport:
         if not command:
             message = "A remote command cannot be empty."
             raise SubmissionError(message)
-        with self._connection(pod_id) as connection:
-            python_path = PurePosixPath(self.python)
-            path_prefix = (
-                f"export PATH={shlex.quote(str(python_path.parent))}:$PATH && " if python_path.is_absolute() else ""
-            )
-            remote_command = f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{shlex.join(command)}"
-            _stdin, stdout, _stderr = connection.ssh.exec_command(remote_command)
-            channel = stdout.channel
-            while True:
-                if channel.recv_ready():
-                    sys.stdout.write(channel.recv(65536).decode(errors="replace"))
-                    sys.stdout.flush()
-                if channel.recv_stderr_ready():
-                    sys.stderr.write(channel.recv_stderr(65536).decode(errors="replace"))
-                    sys.stderr.flush()
-                if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
-                    return cast("int", channel.recv_exit_status())
-                time.sleep(0.05)
+        stdout_log = None
+        stderr_log = None
+        try:
+            if self._run_log_directory is not None:
+                stdout_log = (self._run_log_directory / "stdout.log").open("x", encoding="utf-8")
+                stderr_log = (self._run_log_directory / "stderr.log").open("x", encoding="utf-8")
+            with self._connection(pod_id) as connection:
+                python_path = PurePosixPath(self.python)
+                path_dirs = [python_path.parent] if python_path.is_absolute() else []
+                uv_path = PurePosixPath(self.uv)
+                if uv_path.is_absolute() and uv_path.parent not in path_dirs:
+                    path_dirs.append(uv_path.parent)
+                path_prefix = f"export PATH={shlex.quote(':'.join(map(str, path_dirs)))}:$PATH && " if path_dirs else ""
+                uv_setting = f"export RUNPOD_CLI_UV={shlex.quote(self.uv)} && "
+                python_setting = f"export RUNPOD_CLI_PYTHON={shlex.quote(self.python)} && "
+                remote_command = (
+                    f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{uv_setting}{python_setting}"
+                    f"{shlex.join(command)}"
+                )
+                _stdin, stdout, _stderr = connection.ssh.exec_command(remote_command)
+                channel = stdout.channel
+                while True:
+                    if channel.recv_ready():
+                        _forward_output(channel.recv(65536), sys.stdout, stdout_log)
+                    if channel.recv_stderr_ready():
+                        _forward_output(channel.recv_stderr(65536), sys.stderr, stderr_log)
+                    if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
+                        return cast("int", channel.recv_exit_status())
+                    time.sleep(0.05)
+        finally:
+            if stdout_log is not None:
+                stdout_log.close()
+            if stderr_log is not None:
+                stderr_log.close()
+
+    def run_with_logs(self, pod_id: str, command: tuple[str, ...], log_directory: Path) -> int:
+        """Run a workload and save its streamed stdout and stderr locally.
+
+        Returns:
+            The remote process exit code.
+        """
+        log_directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+        self._run_log_directory = log_directory
+        try:
+            return self.run(pod_id, command)
+        finally:
+            self._run_log_directory = None
 
     def download_output(self, pod_id: str, remote_path: PurePosixPath, local_path: Path) -> None:
         """Archive output remotely, retrieve it, and safely extract it locally.

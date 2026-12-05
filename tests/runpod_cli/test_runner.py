@@ -38,9 +38,9 @@ class FakeManager(RunpodSDKManager):
         state = self.statuses.pop(0) if self.statuses else "CREATED"
         return {"status": state}
 
-    def terminate(self, pod_id: str) -> None:
+    def stop(self, pod_id: str) -> None:
         """Record Pod cleanup."""
-        self.events.append(("terminate", pod_id))
+        self.events.append(("stop", pod_id))
 
 
 class FakeTransport(RunpodSSHTransport):
@@ -63,7 +63,7 @@ class FakeTransport(RunpodSSHTransport):
         return self.fail_at != "readiness"
 
     def upload(self, pod_id: str, local_path: Path, remote_path: PurePosixPath) -> None:
-        """Record wheel upload and optionally fail.
+        """Record file upload and optionally fail.
 
         Raises:
             FakeTransferError: If upload failure is configured.
@@ -72,14 +72,14 @@ class FakeTransport(RunpodSSHTransport):
         if self.fail_at == "upload":
             raise FakeTransferError
 
-    def install_wheel(self, pod_id: str, remote_path: PurePosixPath) -> None:
-        """Record remote wheel installation and optionally fail.
+    def prepare_project(self, pod_id: str, archive_path: PurePosixPath, remote_workdir: PurePosixPath) -> None:
+        """Record project extraction and optionally fail.
 
         Raises:
             FakeTransferError: If installation failure is configured.
         """
-        self.events.append(("install", pod_id, remote_path))
-        if self.fail_at == "install":
+        self.events.append(("prepare_project", pod_id, archive_path, remote_workdir))
+        if self.fail_at == "prepare_project":
             raise FakeTransferError
 
     def prepare_output(self, pod_id: str, remote_path: PurePosixPath) -> None:
@@ -128,9 +128,7 @@ def test_rejects_image_without_digest_before_creating_pod(
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("template_id", "", "template ID"),
         ("gpu_type_id", "", "GPU type"),
-        ("command", (), "command"),
     ],
 )
 def test_rejects_missing_submission_settings_before_creating_pod(
@@ -149,11 +147,11 @@ def test_rejects_missing_submission_settings_before_creating_pod(
     assert events == []  # ruff: ignore[assert] - pytest expectation.
 
 
-def test_runs_wheel_and_cleans_up_after_nonzero_command(
+def test_runs_bootstrap_and_cleans_up_after_nonzero_exit(
     submission_options: SubmissionOptions,
 ) -> None:
-    """Retrieve results and terminate the fresh Pod even on command failure."""
-    # GIVEN a valid submission whose remote command exits nonzero
+    """Retrieve results and stop the Pod even when the bootstrap exits nonzero."""
+    # GIVEN a valid submission whose bootstrap exits nonzero
     events: list[tuple[object, ...]] = []
 
     # WHEN the submission completes
@@ -163,21 +161,23 @@ def test_runs_wheel_and_cleans_up_after_nonzero_command(
         transport=FakeTransport(events, command_status=7),
     )
 
-    # THEN outputs are retrieved and the Pod is terminated
+    # THEN outputs are retrieved and the Pod is stopped
     assert result == 7  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
     assert [event[0] for event in events] == [  # ruff: ignore[assert] - pytest expectation.
         "create",
         "get",
         "upload",
-        "install",
+        "upload",
+        "prepare_project",
         "prepare_output",
         "run",
         "download",
-        "terminate",
+        "stop",
     ]
+    assert events[6][2] == ("sh", "/runpod-cli-staging/bootstrap.sh")  # ruff: ignore[assert] - pytest expectation.
 
 
-def test_terminates_pod_when_startup_times_out(
+def test_stops_pod_when_startup_times_out(
     submission_options: SubmissionOptions,
 ) -> None:
     """Clean up a fresh Pod when it never becomes ready."""
@@ -192,15 +192,15 @@ def test_terminates_pod_when_startup_times_out(
             transport=FakeTransport(events),
         )
 
-    # THEN it raises a timeout and terminates the Pod
+    # THEN it raises a timeout and stops the Pod
     assert events[0][0] == "create"  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
     assert all(event[0] == "get" for event in events[1:-1])  # ruff: ignore[assert] - pytest expectation.
 
 
-@pytest.mark.parametrize("stage", ["upload", "install", "download"])
-def test_terminates_pod_when_transfer_stage_fails(submission_options: SubmissionOptions, stage: str) -> None:
-    """Clean up the Pod after transfer, installation, or output retrieval errors."""
+@pytest.mark.parametrize("stage", ["upload", "prepare_project", "download"])
+def test_stops_pod_when_transfer_stage_fails(submission_options: SubmissionOptions, stage: str) -> None:
+    """Clean up the Pod after upload, project preparation, or output retrieval errors."""
     # GIVEN one transfer stage is configured to fail
     events: list[tuple[object, ...]] = []
 
@@ -212,12 +212,12 @@ def test_terminates_pod_when_transfer_stage_fails(submission_options: Submission
             transport=FakeTransport(events, fail_at=stage),
         )
 
-    # THEN the error propagates and the Pod is terminated
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    # THEN the error propagates and the Pod is stopped
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
 
 
 def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
-    """Terminate only after SSH readiness times out."""
+    """Stop the Pod after SSH readiness times out."""
     # GIVEN a running Pod whose SSH endpoint is not ready
     events: list[tuple[object, ...]] = []
     manager = FakeManager(events, statuses=["RUNNING"] * 100)
@@ -228,6 +228,6 @@ def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
             manager=manager,
             transport=FakeTransport(events, fail_at="readiness"),
         )
-    # THEN no upload occurs and the Pod is terminated
+    # THEN no upload occurs and the Pod is stopped
     assert not any(event[0] == "upload" for event in events)  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.

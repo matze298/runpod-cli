@@ -1,0 +1,35 @@
+# Defaults for safe, clean source uploads. Keep this file authoritative.
+.env*
+**/.env*
+.ssh/
+.aws/
+*.pem
+**/*.pem
+*.key
+**/*.key
+id_rsa
+id_ed25519
+*.p12
+*.pfx
+.git/
+.venv/
+venv/
+env/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
+dist/
+build/
+*.egg-info/
+runpod-output/
+runpod-output-logs/
+
+# The hello-world workload only needs the installable project source.
+docs/
+scripts/
+tests/
+.github/
+.superpowers/

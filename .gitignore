@@ -208,6 +208,7 @@ __marimo__/
 
 # Runpod CLI local configuration and output
 .env.runpod
+env.runpod
 runpod-output/
 
 # Superpowers plans and design notes are local working documents.

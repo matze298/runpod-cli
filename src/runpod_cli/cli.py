@@ -1,6 +1,7 @@
 """Unified Typer command-line application for Runpod."""
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Annotated
@@ -9,6 +10,7 @@ import httpx
 import typer
 from dotenv import load_dotenv
 from rich.console import Console
+from rich.logging import RichHandler
 from rich.table import Table
 from rich.text import Text
 
@@ -21,8 +23,7 @@ from runpod_cli.submission import submit_command
 app = typer.Typer(help="Discover resources and submit workloads to Runpod.", pretty_exceptions_show_locals=False)
 app.command(
     "submit",
-    help="Run COMMAND remotely, retrieve outputs, and delete the fresh Pod.",
-    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    help="Run the project's bootstrap script, retrieve outputs, and stop the Pod for log inspection.",
     epilog="Resources: Runpod console (https://www.runpod.io/console). See the package README for setup.",
 )(submit_command)
 
@@ -190,6 +191,11 @@ def doctor(
 
 def main() -> None:
     """Run the unified Runpod application."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(message)s",
+        handlers=[RichHandler(markup=True, show_level=False, show_path=False, show_time=False)],
+    )
     app()
 
 
