@@ -37,18 +37,19 @@ runpod-cli --help
 
 ### API key permissions
 
-Create a restricted API key with the following access for `submit`:
+Create a restricted API key with these scopes for `submit`:
 
-- **GraphQL: Read** — the SDK reads your account's registered SSH public key.
-- **REST API v2: Pods: Read and Write** — the CLI creates a Pod, polls its status, and terminates it when finished. Pod write access can create billable resources, so use a dedicated key and disable or revoke it when it is no longer needed.
+- `pods:read` and `pods:write` — the CLI checks Pod status, creates the Pod, and terminates it when finished. Pod write access can create billable resources, so use a dedicated key and disable or revoke it when it is no longer needed.
+
+Also register an SSH public key with Runpod and keep its matching private key available locally. The CLI asks Runpod to inject the registered public key when it enables SSH using [`startSsh`](https://docs.runpod.io/api-reference-v2/pods/create-a-pod); the API key does not authenticate the CLI's SSH connection.
 
 For other commands, grant only the additional access they use:
 
-- **Catalog: Read** for `get-gpus` and `get-cpus`.
-- **Pods: Read** for `get-pods`.
-- `doctor` needs both **Catalog: Read** and **Pods: Read**.
+- `catalog:read` for `get-gpus` and `get-cpus`.
+- `pods:read` for `get-pods`.
+- `doctor` needs `catalog:read`, `pods:read`, and `authentication:read` to check the registered SSH key. If `RUNPOD_TEMPLATE_ID` is configured, it also needs `templates:read`.
 
-Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), [terminating a Pod](https://docs.runpod.io/api-reference-v2/pods/terminate-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the key in a private dotenv file or a secret manager; never commit it.
+Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), [terminating a Pod](https://docs.runpod.io/api-reference-v2/pods/terminate-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the API key in a private dotenv file or a secret manager; never commit it.
 
 Wheel installation uses `uv pip install --no-deps`, so the selected image must already contain the project's dependencies. Write command artifacts to the configured remote output directory.
 
