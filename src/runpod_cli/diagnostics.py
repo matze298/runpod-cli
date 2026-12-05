@@ -27,7 +27,6 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
         "Project": None if (project_dir / "pyproject.toml").is_file() else "Missing pyproject.toml",
         "API key": None if key else "Set RUNPOD_API_KEY",
         "Image": None if is_digest_pinned(env.get("RUNPOD_IMAGE", "")) else "Set digest-pinned RUNPOD_IMAGE",
-        "Template ID": None if template else "Set RUNPOD_TEMPLATE_ID",
         "GPU type": None if gpu else "Set RUNPOD_GPU_TYPE",
     }
     if not key:
