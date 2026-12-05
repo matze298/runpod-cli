@@ -1,1 +1,1 @@
-"""Tests for the generic Runpod wheel runner."""
+"""Tests for the generic Runpod project runner."""

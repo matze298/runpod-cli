@@ -1,1 +1,1 @@
-"""Tools for submitting local Python wheels to Runpod Pods."""
+"""Tools for submitting local Python projects to Runpod Pods."""

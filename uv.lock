@@ -2421,6 +2421,7 @@ default-groups = "all"
 dependencies = [
     { name = "httpx" },
     { name = "paramiko" },
+    { name = "pathspec" },
     { name = "python-dotenv" },
     { name = "rich" },
     { name = "runpod" },
@@ -2440,6 +2441,7 @@ dev = [
 requires-dist = [
     { name = "httpx" },
     { name = "paramiko" },
+    { name = "pathspec", specifier = ">=1.1.1" },
     { name = "python-dotenv" },
     { name = "rich" },
     { name = "runpod", specifier = ">=2,<3" },

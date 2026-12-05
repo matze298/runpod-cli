@@ -65,7 +65,7 @@ class RunpodSSHTransport:
             return False
 
     def upload(self, pod_id: str, local_path: Path, remote_path: PurePosixPath) -> None:
-        """Upload the wheel over authenticated SFTP.
+        """Upload one source or bootstrap file over authenticated SFTP.
 
         Raises:
             SubmissionRuntimeError: If the remote staging directory cannot be created.
@@ -80,21 +80,29 @@ class RunpodSSHTransport:
                 raise SubmissionRuntimeError(message)
             connection.put_file(str(local_path), str(remote_path))
 
-    def install_wheel(self, pod_id: str, remote_path: PurePosixPath) -> None:
-        """Install the uploaded wheel without resolving undeclared dependencies.
+    def prepare_project(self, pod_id: str, archive_path: PurePosixPath, remote_workdir: PurePosixPath) -> None:
+        """Extract the source snapshot into the remote project directory.
 
         Raises:
-            SubmissionRuntimeError: If the remote install fails.
+            SubmissionRuntimeError: If project extraction fails.
         """
-        install_command = (
-            f"{shlex.quote(self.uv)} pip install --python "
-            f'"$(command -v {shlex.quote(self.python)})" '
-            f"--no-deps {shlex.quote(str(remote_path))}"
+        command = (
+            "sh",
+            "-c",
+            'mkdir -m 700 -p "$1" && tar -xzf "$2" -C "$1" --no-same-owner',
+            "runpod-cli",
+            str(remote_workdir),
+            str(archive_path),
         )
-        result = self.run(pod_id, ("sh", "-c", install_command))
-        if result != 0:
-            message = f"Remote wheel installation failed with exit code {result}."
-            raise SubmissionRuntimeError(message)
+        with self._connection(pod_id) as connection:
+            _stdin, stdout, stderr = connection.ssh.exec_command(shlex.join(command))
+            result = cast("int", stdout.channel.recv_exit_status())
+            if result:
+                detail = stderr.read().decode(errors="replace").strip()
+                message = f"Remote project extraction failed with exit code {result}"
+                if detail:
+                    message = f"{message}: {detail}"
+                raise SubmissionRuntimeError(message)
 
     def prepare_output(self, pod_id: str, remote_path: PurePosixPath) -> None:
         """Create the requested output directory with user-only permissions.
@@ -130,10 +138,15 @@ class RunpodSSHTransport:
                 stderr_log = (self._run_log_directory / "stderr.log").open("x", encoding="utf-8")
             with self._connection(pod_id) as connection:
                 python_path = PurePosixPath(self.python)
-                path_prefix = (
-                    f"export PATH={shlex.quote(str(python_path.parent))}:$PATH && " if python_path.is_absolute() else ""
+                path_dirs = [python_path.parent] if python_path.is_absolute() else []
+                uv_path = PurePosixPath(self.uv)
+                if uv_path.is_absolute() and uv_path.parent not in path_dirs:
+                    path_dirs.append(uv_path.parent)
+                path_prefix = f"export PATH={shlex.quote(':'.join(map(str, path_dirs)))}:$PATH && " if path_dirs else ""
+                uv_setting = f"export RUNPOD_CLI_UV={shlex.quote(self.uv)} && "
+                remote_command = (
+                    f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{uv_setting}{shlex.join(command)}"
                 )
-                remote_command = f"cd {shlex.quote(str(self.workdir))} && {path_prefix}{shlex.join(command)}"
                 _stdin, stdout, _stderr = connection.ssh.exec_command(remote_command)
                 channel = stdout.channel
                 while True:

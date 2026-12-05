@@ -26,10 +26,14 @@ def test_help_lists_target_project_and_image_options() -> None:
     assert "Resources: Runpod console" in output  # ruff: ignore[assert] - help preserves setup pointer.
 
 
-def test_missing_api_key_fails_before_building_the_wheel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Reject missing cloud credentials before local build or Pod creation."""
     # GIVEN the API key is absent and building is forbidden
-    monkeypatch.setattr(submission, "build_wheel", lambda *_args: pytest.fail("wheel build should not run"))
+    monkeypatch.setattr(
+        submission,
+        "build_source_archive",
+        lambda *_args: pytest.fail("source packaging should not run"),
+    )
     environment = {
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
         "RUNPOD_TEMPLATE_ID": "template-123",
@@ -52,7 +56,7 @@ def test_missing_api_key_fails_before_building_the_wheel(tmp_path: Path, monkeyp
         ("RUNPOD_GPU_TYPE", "RUNPOD_GPU_TYPE"),
     ],
 )
-def test_missing_runpod_settings_fail_before_building_wheel(
+def test_missing_runpod_settings_fail_before_packaging_source(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     missing_key: str,
@@ -60,7 +64,11 @@ def test_missing_runpod_settings_fail_before_building_wheel(
 ) -> None:
     """Reject incomplete Runpod configuration before local build or Pod creation."""
     # GIVEN one required Runpod setting is absent and building is forbidden
-    monkeypatch.setattr(submission, "build_wheel", lambda *_args: pytest.fail("wheel build should not run"))
+    monkeypatch.setattr(
+        submission,
+        "build_source_archive",
+        lambda *_args: pytest.fail("source packaging should not run"),
+    )
     environment = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
@@ -76,12 +84,16 @@ def test_missing_runpod_settings_fail_before_building_wheel(
     assert message in Text.from_ansi(result.output).plain  # ruff: ignore[assert] - pytest expectation.
 
 
-def test_missing_project_metadata_fails_before_building_the_wheel(
+def test_missing_project_metadata_fails_before_packaging_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Reject non-project directories before invoking uv or contacting Runpod."""
     # GIVEN the selected directory has no project metadata and building is forbidden
-    monkeypatch.setattr(submission, "build_wheel", lambda *_args: pytest.fail("wheel build should not run"))
+    monkeypatch.setattr(
+        submission,
+        "build_source_archive",
+        lambda *_args: pytest.fail("source packaging should not run"),
+    )
     environment = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
@@ -92,12 +104,14 @@ def test_missing_project_metadata_fails_before_building_the_wheel(
     # WHEN the submission command runs
     result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path), "--", "python"], obj=environment)
 
-    # THEN validation exits before attempting a wheel build
+    # THEN validation exits before packaging project source
     assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
 
 
-def test_builds_selected_project_and_preserves_remote_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Build the selected project wheel and pass the command to submit."""
+def test_packages_selected_project_and_preserves_remote_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Package the selected project and pass the command to submit."""
     # GIVEN a valid local project and Runpod configuration
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -107,22 +121,22 @@ def test_builds_selected_project_and_preserves_remote_command(tmp_path: Path, mo
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
         "RUNPOD_GPU_TYPE": "gpu-123",
     }
-    built: list[tuple[Path, Path]] = []
+    packaged: list[tuple[Path, Path]] = []
     submitted: list[SubmissionOptions] = []
 
-    def fake_build(source: Path, output: Path) -> Path:
+    def fake_package(source: Path, output: Path) -> Path:
         output.mkdir(parents=True, exist_ok=True)
-        wheel = output / "demo.whl"
-        wheel.touch()
-        built.append((source, output))
-        return wheel
+        archive = output / "project.tar.gz"
+        archive.touch()
+        packaged.append((source, output))
+        return archive
 
     def fake_submit(options: SubmissionOptions, *, manager: object, transport: object) -> int:
         del manager, transport
         submitted.append(options)
         return 0
 
-    monkeypatch.setattr(submission, "build_wheel", fake_build)
+    monkeypatch.setattr(submission, "build_source_archive", fake_package)
     monkeypatch.setattr(submission, "RunpodSDKManager", lambda _api_key: object())
     transport_settings: list[dict[str, object]] = []
 
@@ -162,7 +176,7 @@ def test_builds_selected_project_and_preserves_remote_command(tmp_path: Path, mo
 
     # THEN the selected project and command reach the runner
     assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
-    assert built[0][0] == project_dir  # ruff: ignore[assert] - pytest expectation.
+    assert packaged[0][0] == project_dir  # ruff: ignore[assert] - pytest expectation.
     options = submitted[0]
     assert options.template_id is None  # ruff: ignore[assert] - public images do not require a template.
     assert options.command == ("python", "-m", "demo.train", "--epochs", "2")  # ruff: ignore[assert] - pytest expectation.

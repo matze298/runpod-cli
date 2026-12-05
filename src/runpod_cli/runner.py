@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 SHA256_HEX_LENGTH = 64
 SECONDS_PER_MINUTE = 60
 DEFAULT_REMOTE_STAGING_DIR = PurePosixPath("/runpod-cli-staging")
+DEFAULT_REMOTE_WORKDIR = PurePosixPath("/runpod-cli-project")
 STARTUP_PROGRESS_INTERVAL_SECONDS = 15
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,8 @@ class SubmissionOptions:
     """Immutable configuration for one remote command."""
 
     project_dir: Path
-    wheel_path: Path
+    source_archive_path: Path
+    bootstrap_script_path: Path
     image_ref: str
     template_id: str | None
     gpu_type_id: str
@@ -36,6 +38,7 @@ class SubmissionOptions:
     output_dir: Path
     remote_output_dir: PurePosixPath
     remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
+    remote_workdir: PurePosixPath = DEFAULT_REMOTE_WORKDIR
     container_disk_gb: int = 50
     startup_timeout_seconds: float | None = None
     poll_interval_seconds: float = 2
@@ -59,9 +62,13 @@ def _validate_options(options: SubmissionOptions) -> None:
     if not options.command:
         message = "A command is required after '--'."
         raise SubmissionError(message)
-    if not options.wheel_path.is_file():
-        message = f"Built project wheel does not exist: {options.wheel_path}"
-        raise SubmissionError(message)
+    for label, path in (
+        ("Source archive", options.source_archive_path),
+        ("Bootstrap script", options.bootstrap_script_path),
+    ):
+        if not path.is_file():
+            message = f"{label} does not exist: {path}"
+            raise SubmissionError(message)
     if options.container_disk_gb < 1:
         message = "Container disk size must be positive."
         raise SubmissionError(message)
@@ -70,7 +77,7 @@ def _validate_options(options: SubmissionOptions) -> None:
     ) or options.poll_interval_seconds < 0:
         message = "Startup timeout must be positive when set and poll interval nonnegative."
         raise SubmissionError(message)
-    for path in (options.remote_output_dir, options.remote_staging_dir):
+    for path in (options.remote_output_dir, options.remote_staging_dir, options.remote_workdir):
         if not path.is_absolute() or path == PurePosixPath("/") or ".." in path.parts:
             message = "Remote output and staging directories must be absolute non-root paths without '..'."
             raise SubmissionError(message)
@@ -124,7 +131,7 @@ def _stop_for_inspection(pod_id: str, manager: RunpodSDKManager) -> None:
 
 
 def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: RunpodSSHTransport) -> int:
-    """Run a built wheel on a new Pod, download outputs, and stop the Pod.
+    """Run a source project on a new Pod, download outputs, and stop the Pod.
 
     Returns:
         The remote command's exit code.
@@ -148,17 +155,18 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
             poll_interval_seconds=options.poll_interval_seconds,
         )
         logger.info("Pod %s is running and SSH is ready; preparing the project.", pod_id)
-        wheel_name = options.wheel_path.name
-        remote_wheel = options.remote_staging_dir / "wheels" / wheel_name
-        transport.upload(pod_id, options.wheel_path, remote_wheel)
-        transport.install_wheel(pod_id, remote_wheel)
+        remote_archive = options.remote_staging_dir / "project.tar.gz"
+        remote_bootstrap = options.remote_staging_dir / "bootstrap.sh"
+        transport.upload(pod_id, options.source_archive_path, remote_archive)
+        transport.upload(pod_id, options.bootstrap_script_path, remote_bootstrap)
+        transport.prepare_project(pod_id, remote_archive, options.remote_workdir)
         transport.prepare_output(pod_id, options.remote_output_dir)
         options.output_dir.mkdir(parents=True, exist_ok=True)
         output_dir = options.output_dir.resolve()
         output_name = output_dir.name or "runpod-output"
         log_root = output_dir.parent / f"{output_name}-logs"
         log_dir = log_root / pod_id
-        exit_code = transport.run_with_logs(pod_id, options.command, log_dir)
+        exit_code = transport.run_with_logs(pod_id, ("sh", str(remote_bootstrap), *options.command), log_dir)
         transport.download_output(pod_id, options.remote_output_dir, options.output_dir)
     except BaseException as error:
         if pod_id is not None:

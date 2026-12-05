@@ -7,13 +7,20 @@ from typing import TYPE_CHECKING, Annotated, cast
 
 import typer
 
-from runpod_cli.runner import SubmissionOptions, is_digest_pinned, submit
+from runpod_cli.runner import DEFAULT_REMOTE_WORKDIR, SubmissionOptions, is_digest_pinned, submit
 from runpod_cli.sdk import RunpodSDKManager
+from runpod_cli.source import build_source_archive
 from runpod_cli.ssh import RunpodSSHTransport
-from runpod_cli.wheel import build_wheel
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+DEFAULT_BOOTSTRAP_SCRIPT = """#!/bin/sh
+set -eu
+uv_bin=${RUNPOD_CLI_UV:-uv}
+"$uv_bin" sync --locked --inexact --no-dev
+exec "$uv_bin" run --locked --no-sync -- "$@"
+"""
 
 
 def _validate_remote_paths(remote_output_dir: str, remote_staging_dir: str, remote_workdir: str) -> None:
@@ -31,7 +38,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     context: typer.Context,
     project_dir: Annotated[
         Path,
-        typer.Option(file_okay=False, show_default=True, help="Local project directory to package as a wheel."),
+        typer.Option(file_okay=False, show_default=True, help="Local project directory to package as source."),
     ] = Path(),
     image: Annotated[str | None, typer.Option(help="Digest-pinned container image (or RUNPOD_IMAGE).")] = None,
     template_id: Annotated[
@@ -43,9 +50,22 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     remote_output_dir: Annotated[
         str, typer.Option(envvar="RUNPOD_REMOTE_OUTPUT_DIR", show_default=True)
     ] = "/runpod-outputs",
-    remote_workdir: Annotated[str, typer.Option(envvar="RUNPOD_REMOTE_WORKDIR", show_default=True)] = "/",
+    remote_workdir: Annotated[str, typer.Option(envvar="RUNPOD_REMOTE_WORKDIR", show_default=True)] = str(
+        DEFAULT_REMOTE_WORKDIR
+    ),
     remote_python: Annotated[str, typer.Option(envvar="RUNPOD_REMOTE_PYTHON", show_default=True)] = "python",
     remote_uv: Annotated[str, typer.Option(envvar="RUNPOD_REMOTE_UV", show_default=True)] = "uv",
+    bootstrap_script: Annotated[
+        Path | None,
+        typer.Option(
+            envvar="RUNPOD_BOOTSTRAP_SCRIPT",
+            file_okay=True,
+            dir_okay=False,
+            exists=True,
+            readable=True,
+            help="Override the remote bootstrap script.",
+        ),
+    ] = None,
     remote_staging_dir: Annotated[
         str,
         typer.Option(envvar="RUNPOD_REMOTE_STAGING_DIR", show_default=True),
@@ -93,11 +113,18 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
 
     _validate_remote_paths(remote_output_dir, remote_staging_dir, remote_workdir)
 
-    with tempfile.TemporaryDirectory(prefix="runpod-wheel-") as temp_dir:
-        wheel_path = build_wheel(project_dir, Path(temp_dir))
+    with tempfile.TemporaryDirectory(prefix="runpod-submit-") as temp_dir:
+        temp_path = Path(temp_dir)
+        source_archive_path = build_source_archive(project_dir, temp_path / "project.tar.gz")
+        if bootstrap_script is None:
+            bootstrap_script_path = temp_path / "bootstrap.sh"
+            bootstrap_script_path.write_text(DEFAULT_BOOTSTRAP_SCRIPT, encoding="utf-8")
+        else:
+            bootstrap_script_path = bootstrap_script.resolve()
         submission_options = SubmissionOptions(
             project_dir=project_dir.resolve(),
-            wheel_path=wheel_path,
+            source_archive_path=source_archive_path,
+            bootstrap_script_path=bootstrap_script_path,
             image_ref=image_ref,
             template_id=template_id,
             gpu_type_id=gpu_type_id,
@@ -105,6 +132,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
             output_dir=output_dir.resolve(),
             remote_output_dir=PurePosixPath(remote_output_dir),
             remote_staging_dir=PurePosixPath(remote_staging_dir),
+            remote_workdir=PurePosixPath(remote_workdir),
             container_disk_gb=container_disk_gb,
             startup_timeout_seconds=startup_timeout,
         )

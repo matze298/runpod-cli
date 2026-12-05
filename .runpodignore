@@ -1,0 +1,5 @@
+# The hello-world workload only needs the installable project source.
+docs/
+scripts/
+tests/
+.github/

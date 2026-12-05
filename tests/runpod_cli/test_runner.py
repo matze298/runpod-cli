@@ -63,7 +63,7 @@ class FakeTransport(RunpodSSHTransport):
         return self.fail_at != "readiness"
 
     def upload(self, pod_id: str, local_path: Path, remote_path: PurePosixPath) -> None:
-        """Record wheel upload and optionally fail.
+        """Record file upload and optionally fail.
 
         Raises:
             FakeTransferError: If upload failure is configured.
@@ -72,14 +72,14 @@ class FakeTransport(RunpodSSHTransport):
         if self.fail_at == "upload":
             raise FakeTransferError
 
-    def install_wheel(self, pod_id: str, remote_path: PurePosixPath) -> None:
-        """Record remote wheel installation and optionally fail.
+    def prepare_project(self, pod_id: str, archive_path: PurePosixPath, remote_workdir: PurePosixPath) -> None:
+        """Record project extraction and optionally fail.
 
         Raises:
             FakeTransferError: If installation failure is configured.
         """
-        self.events.append(("install", pod_id, remote_path))
-        if self.fail_at == "install":
+        self.events.append(("prepare_project", pod_id, archive_path, remote_workdir))
+        if self.fail_at == "prepare_project":
             raise FakeTransferError
 
     def prepare_output(self, pod_id: str, remote_path: PurePosixPath) -> None:
@@ -148,7 +148,7 @@ def test_rejects_missing_submission_settings_before_creating_pod(
     assert events == []  # ruff: ignore[assert] - pytest expectation.
 
 
-def test_runs_wheel_and_cleans_up_after_nonzero_command(
+def test_runs_source_project_and_cleans_up_after_nonzero_command(
     submission_options: SubmissionOptions,
 ) -> None:
     """Retrieve results and stop the Pod even when the command exits nonzero."""
@@ -168,7 +168,8 @@ def test_runs_wheel_and_cleans_up_after_nonzero_command(
         "create",
         "get",
         "upload",
-        "install",
+        "upload",
+        "prepare_project",
         "prepare_output",
         "run",
         "download",

@@ -1,6 +1,6 @@
 # runpod-cli
 
-A standalone CLI for building a local Python project wheel, installing it on a fresh Runpod Pod, running a command, retrieving outputs, and stopping the Pod while retaining it for log inspection. It has no dependency on the NFL research project.
+A standalone CLI for uploading a filtered Python source snapshot to a fresh Runpod Pod, bootstrapping its environment, running a command, retrieving outputs, and stopping the Pod while retaining it for log inspection. It has no dependency on the NFL research project.
 
 ## Install
 
@@ -29,9 +29,10 @@ runpod-cli --help
 | `RUNPOD_IMAGE` | `--image` | required, pinned by `@sha256:` |
 | `RUNPOD_TEMPLATE_ID` | `--template-id` | optional; needed for template configuration or private registry credentials |
 | `RUNPOD_GPU_TYPE` | `--gpu-type` | required |
-| `RUNPOD_REMOTE_WORKDIR` | `--remote-workdir` | `/` |
+| `RUNPOD_REMOTE_WORKDIR` | `--remote-workdir` | `/runpod-cli-project` |
 | `RUNPOD_REMOTE_PYTHON` | `--remote-python` | `python` |
 | `RUNPOD_REMOTE_UV` | `--remote-uv` | `uv` |
+| `RUNPOD_BOOTSTRAP_SCRIPT` | `--bootstrap-script` | built-in uv launcher |
 | `RUNPOD_REMOTE_STAGING_DIR` | `--remote-staging-dir` | `/runpod-cli-staging` |
 | `RUNPOD_REMOTE_OUTPUT_DIR` | `--remote-output-dir` | `/runpod-outputs` |
 
@@ -51,7 +52,9 @@ For other commands, grant only the additional access they use:
 
 Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the API key in a private dotenv file or a secret manager; never commit it.
 
-Wheel installation uses `uv pip install --no-deps`, so the selected image must already contain the project's dependencies. Write command artifacts to the configured remote output directory.
+The CLI uploads source files from `--project-dir`, excluding common local state and patterns in a project-root `.runpodignore` file. `.runpodignore` uses gitignore-style patterns and can override default exclusions such as `dist/` or `.venv/` when a downstream bootstrap needs them. Credential protections (`.env*`, `.git/`, `.ssh/`, `.aws/`, `*.pem`, and `*.key`) cannot be overridden. The API key and local dotenv files are never sent to the Pod. Write command artifacts to the configured remote output directory.
+
+The default bootstrap runs `uv sync --locked --inexact --no-dev`, then executes the requested command with `uv run --locked --no-sync`. This uses the project environment selected by uv. Images can bake in a venv and set `UV_PROJECT_ENVIRONMENT` to its path; when its Python and locked dependencies already match, uv reuses that environment and installs the project source. `--inexact` preserves additional packages already present in the image. The default remote project directory is `/runpod-cli-project`; set it to the path used when baking the image's venv if that venv is project-local. Use `--bootstrap-script` to upload a downstream repository's own bootstrap script; it runs from the remote project directory and receives the command after `--` as arguments.
 
 ```bash
 runpod-cli submit --project-dir /path/to/project -- python -m example
@@ -71,6 +74,8 @@ bash scripts/hello_world.sh
 
 The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It defaults to a digest-pinned public Runpod base image and an NVIDIA RTX A4000; `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` in the dotenv file or shell can override those defaults.
 This creates a Runpod Pod, downloads its output, and stops the Pod afterward. The stopped Pod remains available for log inspection. GPU billing stops, but an attached Pod volume disk may continue to incur charges while the Pod is stopped and until it is terminated. Separately provisioned network volumes are billed independently and continue billing after Pod termination until deleted. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory before stopping the Pod, then prints the downloaded contents.
+
+This is also the hands-on integration check for the generic source upload, default uv bootstrap, remote command, output download, and Pod cleanup interfaces. Downstream repositories can provide their own `.runpodignore`, bootstrap script, and command without changing the CLI.
 
 ## Resource discovery
 

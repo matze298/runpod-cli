@@ -9,17 +9,20 @@ from runpod_cli.runner import SubmissionOptions
 
 @pytest.fixture
 def submission_options(tmp_path: Path) -> SubmissionOptions:
-    """Provide valid options and a local placeholder wheel for adapter tests.
+    """Provide valid options and local source/bootstrap files for adapter tests.
 
     Returns:
-        Valid submission options with a temporary wheel artifact.
+        Valid submission options with temporary source and bootstrap artifacts.
     """
-    wheel_path = tmp_path / "dist" / "project.whl"
-    wheel_path.parent.mkdir(parents=True, exist_ok=True)
-    wheel_path.touch()
+    source_archive_path = tmp_path / "dist" / "project.tar.gz"
+    source_archive_path.parent.mkdir(parents=True, exist_ok=True)
+    source_archive_path.touch()
+    bootstrap_script_path = tmp_path / "bootstrap.sh"
+    bootstrap_script_path.touch()
     return SubmissionOptions(
         project_dir=tmp_path,
-        wheel_path=wheel_path,
+        source_archive_path=source_archive_path,
+        bootstrap_script_path=bootstrap_script_path,
         image_ref="ghcr.io/org/repo-runpod-base@sha256:" + "a" * 64,
         template_id="template-123",
         gpu_type_id="NVIDIA GeForce RTX 4090",
