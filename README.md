@@ -35,6 +35,21 @@ runpod-cli --help
 | `RUNPOD_REMOTE_STAGING_DIR` | `--remote-staging-dir` | `/runpod-cli-staging` |
 | `RUNPOD_REMOTE_OUTPUT_DIR` | `--remote-output-dir` | `/runpod-outputs` |
 
+### API key permissions
+
+Create a restricted API key with the following access for `submit`:
+
+- **GraphQL: Read** — the SDK reads your account's registered SSH public key.
+- **REST API v2: Pods: Read and Write** — the CLI creates a Pod, polls its status, and terminates it when finished. Pod write access can create billable resources, so use a dedicated key and disable or revoke it when it is no longer needed.
+
+For other commands, grant only the additional access they use:
+
+- **Catalog: Read** for `get-gpus` and `get-cpus`.
+- **Pods: Read** for `get-pods`.
+- `doctor` needs both **Catalog: Read** and **Pods: Read**.
+
+Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), [terminating a Pod](https://docs.runpod.io/api-reference-v2/pods/terminate-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the key in a private dotenv file or a secret manager; never commit it.
+
 Wheel installation uses `uv pip install --no-deps`, so the selected image must already contain the project's dependencies. Write command artifacts to the configured remote output directory.
 
 ```bash
@@ -49,12 +64,12 @@ To submit a small real workload and verify that output is downloaded, configure 
 bash scripts/hello_world.sh
 ```
 
-The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. Set the image and GPU type in that file or in the shell; the image must be pinned by digest.
+The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It defaults to a digest-pinned public Runpod base image and an NVIDIA RTX A4000; `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` in the dotenv file or shell can override those defaults.
 This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
 
 ## Resource discovery
 
-Use a Runpod API key with the `catalog:read` scope:
+Use a Runpod API key with the `catalog:read` scope to discover available resources:
 
 ```bash
 runpod-cli get-gpus
