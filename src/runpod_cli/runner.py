@@ -137,8 +137,13 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
         if pod_id is not None:
             try:
                 _stop_for_inspection(pod_id, manager)
-            except Exception as cleanup_error:  # ruff: ignore[blind-except] - preserve the original failure.
-                error.add_note(f"Could not stop Pod {pod_id}: {cleanup_error}. Stop it in the Runpod console.")
+            except Exception as cleanup_error:
+                cleanup_message = (
+                    f"Could not stop Pod {pod_id}: {cleanup_error}. Stop it in the Runpod console; "
+                    "it may continue to incur compute or storage charges."
+                )
+                logger.exception(cleanup_message)
+                error.add_note(cleanup_message)
         raise
     try:
         _stop_for_inspection(pod_id, manager)
