@@ -17,9 +17,9 @@ This adds `runpod-cli` to your PATH. In this repository, use `uv run runpod-cli`
 Export environment variables directly, or configure the CLI with a trusted dotenv file. Existing shell variables take precedence; command flags override their matching environment settings. Local environment variables are not forwarded to the Pod.
 
 ```bash
-cp env.runpod.example env.runpod
-chmod 600 env.runpod
-export RUNPOD_ENV_FILE="$PWD/env.runpod"
+cp .env.runpod.example .env.runpod
+chmod 600 .env.runpod
+export RUNPOD_ENV_FILE="$PWD/.env.runpod"
 runpod-cli --help
 ```
 
@@ -49,7 +49,7 @@ To submit a small real workload and verify that output is downloaded, configure 
 bash scripts/hello_world.sh
 ```
 
-The script uses `RUNPOD_ENV_FILE` when set, or loads `env.runpod` from this repository if that file exists. Set the image and GPU type in that file or in the shell; the image must be pinned by digest.
+The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. Set the image and GPU type in that file or in the shell; the image must be pinned by digest.
 This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
 
 ## Resource discovery

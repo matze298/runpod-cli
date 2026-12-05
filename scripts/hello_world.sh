@@ -6,8 +6,8 @@ OUTPUT_ROOT="${REPO_ROOT}/runpod-output"
 mkdir -p "${OUTPUT_ROOT}"
 OUTPUT_DIR="$(mktemp -d "${OUTPUT_ROOT}/manual-hello-world.XXXXXX")"
 
-if [[ -z "${RUNPOD_ENV_FILE:-}" && -f "${REPO_ROOT}/env.runpod" ]]; then
-  export RUNPOD_ENV_FILE="${REPO_ROOT}/env.runpod"
+if [[ -z "${RUNPOD_ENV_FILE:-}" && -f "${REPO_ROOT}/.env.runpod" ]]; then
+  export RUNPOD_ENV_FILE="${REPO_ROOT}/.env.runpod"
 fi
 
 uv run --project "${REPO_ROOT}" runpod-cli submit \
