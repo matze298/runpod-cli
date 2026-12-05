@@ -108,7 +108,11 @@ def _wait_until_running(
                 if elapsed_seconds >= SECONDS_PER_MINUTE
                 else f"{elapsed_seconds}s"
             )
-            logger.info("Still waiting for Pod %s startup and SSH readiness; waited %s.", pod_id, elapsed)
+            logger.info(
+                "⏳ [yellow]Still waiting for Pod %s startup and SSH readiness; waited %s.[/yellow]",
+                pod_id,
+                elapsed,
+            )
             next_progress_at = now + STARTUP_PROGRESS_INTERVAL_SECONDS
         sleep_seconds = poll_interval_seconds
         if timeout_seconds is not None:
@@ -119,9 +123,10 @@ def _wait_until_running(
 
 def _stop_for_inspection(pod_id: str, manager: RunpodSDKManager) -> None:
     manager.stop(pod_id)
-    logger.info("Stopped Pod %s; it remains available for log inspection.", pod_id)
+    logger.info("🛑 [bold yellow]Stopped Pod %s[/bold yellow]; it remains available for log inspection.", pod_id)
     logger.warning(
-        "Persistent volume storage, if attached, may continue to incur charges while Pod %s is stopped.",
+        "⚠️ [bold yellow]Persistent volume storage, if attached, may continue to incur charges "
+        "while Pod %s is stopped.[/bold yellow]",
         pod_id,
     )
 
@@ -139,10 +144,10 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
     pod_id: str | None = None
     try:  # ruff: ignore[too-many-statements-in-try-clause] - all Pod operations require cleanup.
         pod_id = manager.create(options)
-        logger.info("Submitted Pod %s; waiting for startup and SSH readiness.", pod_id)
+        logger.info("🚀 [bold cyan]Submitted Pod %s[/bold cyan]; waiting for startup and SSH readiness.", pod_id)
         if logger.isEnabledFor(logging.INFO):
             pod_url = f"https://console.runpod.io/pods?id={pod_id}"
-            Console(stderr=True).print(f"Runpod console: [link={pod_url}]{pod_url}[/link]")
+            Console(stderr=True).print(f"🔗 [bold blue]Runpod console[/bold blue]: [link={pod_url}]{pod_url}[/link]")
         _wait_until_running(
             pod_id,
             manager,
@@ -150,7 +155,7 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
             timeout_seconds=options.startup_timeout_seconds,
             poll_interval_seconds=options.poll_interval_seconds,
         )
-        logger.info("Pod %s is running and SSH is ready; preparing the project.", pod_id)
+        logger.info("✅ [bold green]Pod %s is running and SSH is ready[/bold green]; preparing the project.", pod_id)
         remote_archive = options.remote_staging_dir / "project.tar.gz"
         remote_bootstrap = options.remote_staging_dir / "bootstrap.sh"
         transport.upload(pod_id, options.source_archive_path, remote_archive)

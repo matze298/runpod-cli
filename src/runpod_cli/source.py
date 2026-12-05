@@ -73,7 +73,7 @@ def ensure_runpodignore(project_dir: Path) -> Path:
         with ignore_file.open("x", encoding="utf-8") as file:
             file.write(DEFAULT_RUNPODIGNORE)
         logger.info(
-            "Created %s with default source exclusions; review or customize it for future submissions.",
+            "📦 [cyan]Created %s with default source exclusions[/cyan]; review or customize it for future submissions.",
             ignore_file,
         )
     except FileExistsError:

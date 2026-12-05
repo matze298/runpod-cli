@@ -10,6 +10,7 @@ import httpx
 import typer
 from dotenv import load_dotenv
 from rich.console import Console
+from rich.logging import RichHandler
 from rich.table import Table
 from rich.text import Text
 
@@ -190,7 +191,11 @@ def doctor(
 
 def main() -> None:
     """Run the unified Runpod application."""
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(message)s",
+        handlers=[RichHandler(markup=True, show_level=False, show_path=False, show_time=False)],
+    )
     app()
 
 
