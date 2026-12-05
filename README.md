@@ -48,7 +48,7 @@ To submit a small real workload and verify that output is downloaded, configure 
 bash scripts/hello_world.sh
 ```
 
-The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It uses `RUNPOD_IMAGE` from the shell or that file; otherwise it defaults to a digest-pinned Runpod base image for a lightweight smoke test.
+The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It uses `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` from the shell or that file; otherwise it defaults to a digest-pinned Runpod base image and an RTX A4000 for a lightweight smoke test.
 This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
 
 ## Resource discovery
