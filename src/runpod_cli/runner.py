@@ -94,14 +94,23 @@ def _wait_until_running(
         time.sleep(min(poll_interval_seconds, remaining))
 
 
+def _stop_for_inspection(pod_id: str, manager: RunpodSDKManager) -> None:
+    manager.stop(pod_id)
+    logger.info("Stopped Pod %s; it remains available for log inspection.", pod_id)
+    logger.warning(
+        "Persistent volume storage, if attached, may continue to incur charges while Pod %s is stopped.",
+        pod_id,
+    )
+
+
 def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: RunpodSSHTransport) -> int:
-    """Run a built wheel on a newly created Pod and always terminate it.
+    """Run a built wheel on a new Pod, download outputs, and stop the Pod.
 
     Returns:
         The remote command's exit code.
 
     Raises:
-        SubmissionRuntimeError: If Pod termination fails.
+        SubmissionRuntimeError: If stopping the Pod fails.
     """
     _validate_options(options)
     pod_id: str | None = None
@@ -127,13 +136,13 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
     except BaseException as error:
         if pod_id is not None:
             try:
-                manager.terminate(pod_id)
+                _stop_for_inspection(pod_id, manager)
             except Exception as cleanup_error:  # ruff: ignore[blind-except] - preserve the original failure.
-                error.add_note(f"Could not terminate Pod {pod_id}: {cleanup_error}. Delete it in the Runpod console.")
+                error.add_note(f"Could not stop Pod {pod_id}: {cleanup_error}. Stop it in the Runpod console.")
         raise
     try:
-        manager.terminate(pod_id)
+        _stop_for_inspection(pod_id, manager)
     except Exception as cleanup_error:
-        message = f"Could not terminate Pod {pod_id}: {cleanup_error}. Delete it in the Runpod console."
+        message = f"Could not stop Pod {pod_id}: {cleanup_error}. Stop it in the Runpod console."
         raise SubmissionRuntimeError(message) from cleanup_error
     return exit_code

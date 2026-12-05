@@ -1,6 +1,6 @@
 # runpod-cli
 
-A standalone CLI for building a local Python project wheel, installing it on a fresh Runpod Pod, running a command, retrieving outputs, and terminating the Pod. It has no dependency on the NFL research project.
+A standalone CLI for building a local Python project wheel, installing it on a fresh Runpod Pod, running a command, retrieving outputs, and stopping the Pod while retaining it for log inspection. It has no dependency on the NFL research project.
 
 ## Install
 
@@ -39,7 +39,7 @@ runpod-cli --help
 
 Create a restricted API key with these scopes for `submit`:
 
-- `pods:read` and `pods:write` — the CLI checks Pod status, creates the Pod, and terminates it when finished. Pod write access can create billable resources, so use a dedicated key and disable or revoke it when it is no longer needed.
+- `pods:read` and `pods:write` — the CLI checks Pod status, creates the Pod, and stops it when finished. Pod write access can create billable resources, so use a dedicated key and disable or revoke it when it is no longer needed.
 
 Also register an SSH public key with Runpod and keep its matching private key available locally. The CLI asks Runpod to inject the registered public key when it enables SSH using [`startSsh`](https://docs.runpod.io/api-reference-v2/pods/create-a-pod); the API key does not authenticate the CLI's SSH connection.
 
@@ -49,7 +49,7 @@ For other commands, grant only the additional access they use:
 - `pods:read` for `get-pods`.
 - `doctor` needs `catalog:read`, `pods:read`, and `authentication:read` to check the registered SSH key. If `RUNPOD_TEMPLATE_ID` is configured, it also needs `templates:read`.
 
-Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), [terminating a Pod](https://docs.runpod.io/api-reference-v2/pods/terminate-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the API key in a private dotenv file or a secret manager; never commit it.
+Set these permissions when creating a restricted key on the [Runpod Credentials page](https://docs.runpod.io/get-started/credentials). Runpod documents the required scopes for [creating a Pod](https://docs.runpod.io/api-reference-v2/pods/create-a-pod), [reading Pod state](https://docs.runpod.io/api-reference-v2/pods/get-a-pod), and [reading the GPU catalog](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types). Keep the API key in a private dotenv file or a secret manager; never commit it.
 
 Wheel installation uses `uv pip install --no-deps`, so the selected image must already contain the project's dependencies. Write command artifacts to the configured remote output directory.
 
@@ -66,7 +66,7 @@ bash scripts/hello_world.sh
 ```
 
 The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It defaults to a digest-pinned public Runpod base image and an NVIDIA RTX A4000; `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` in the dotenv file or shell can override those defaults.
-This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
+This creates a Runpod Pod, downloads its output, and stops the Pod afterward. The stopped Pod remains available for log inspection. GPU billing stops, but attached persistent volume storage, if any, may continue to incur charges until the Pod is terminated in Runpod. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory before stopping the Pod, then prints the downloaded contents.
 
 ## Resource discovery
 

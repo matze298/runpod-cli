@@ -59,6 +59,6 @@ class RunpodSDKManager:
         return cast("dict[str, object] | None", pod)
 
     @staticmethod
-    def terminate(pod_id: str) -> None:
-        """Delete the Pod through the Runpod SDK."""
-        runpod.terminate_pod(pod_id)
+    def stop(pod_id: str) -> None:
+        """Stop the Pod through the Runpod SDK, retaining it for inspection."""
+        runpod.stop_pod(pod_id)

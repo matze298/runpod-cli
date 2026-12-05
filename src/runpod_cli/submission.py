@@ -54,7 +54,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     startup_timeout: Annotated[float, typer.Option(show_default=True)] = 300.0,
     command: Annotated[list[str] | None, typer.Argument()] = None,
 ) -> None:
-    """Run COMMAND remotely, retrieve outputs, and delete the fresh Pod.
+    """Run COMMAND remotely, retrieve outputs, and stop the Pod for inspection.
 
     Raises:
         BadParameter: If required settings or paths are invalid.

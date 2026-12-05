@@ -38,9 +38,9 @@ class FakeManager(RunpodSDKManager):
         state = self.statuses.pop(0) if self.statuses else "CREATED"
         return {"status": state}
 
-    def terminate(self, pod_id: str) -> None:
+    def stop(self, pod_id: str) -> None:
         """Record Pod cleanup."""
-        self.events.append(("terminate", pod_id))
+        self.events.append(("stop", pod_id))
 
 
 class FakeTransport(RunpodSSHTransport):
@@ -151,7 +151,7 @@ def test_rejects_missing_submission_settings_before_creating_pod(
 def test_runs_wheel_and_cleans_up_after_nonzero_command(
     submission_options: SubmissionOptions,
 ) -> None:
-    """Retrieve results and terminate the fresh Pod even on command failure."""
+    """Retrieve results and stop the Pod even when the command exits nonzero."""
     # GIVEN a valid submission whose remote command exits nonzero
     events: list[tuple[object, ...]] = []
 
@@ -162,7 +162,7 @@ def test_runs_wheel_and_cleans_up_after_nonzero_command(
         transport=FakeTransport(events, command_status=7),
     )
 
-    # THEN outputs are retrieved and the Pod is terminated
+    # THEN outputs are retrieved and the Pod is stopped
     assert result == 7  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
     assert [event[0] for event in events] == [  # ruff: ignore[assert] - pytest expectation.
         "create",
@@ -172,11 +172,11 @@ def test_runs_wheel_and_cleans_up_after_nonzero_command(
         "prepare_output",
         "run",
         "download",
-        "terminate",
+        "stop",
     ]
 
 
-def test_terminates_pod_when_startup_times_out(
+def test_stops_pod_when_startup_times_out(
     submission_options: SubmissionOptions,
 ) -> None:
     """Clean up a fresh Pod when it never becomes ready."""
@@ -191,14 +191,14 @@ def test_terminates_pod_when_startup_times_out(
             transport=FakeTransport(events),
         )
 
-    # THEN it raises a timeout and terminates the Pod
+    # THEN it raises a timeout and stops the Pod
     assert events[0][0] == "create"  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
     assert all(event[0] == "get" for event in events[1:-1])  # ruff: ignore[assert] - pytest expectation.
 
 
 @pytest.mark.parametrize("stage", ["upload", "install", "download"])
-def test_terminates_pod_when_transfer_stage_fails(submission_options: SubmissionOptions, stage: str) -> None:
+def test_stops_pod_when_transfer_stage_fails(submission_options: SubmissionOptions, stage: str) -> None:
     """Clean up the Pod after transfer, installation, or output retrieval errors."""
     # GIVEN one transfer stage is configured to fail
     events: list[tuple[object, ...]] = []
@@ -211,12 +211,12 @@ def test_terminates_pod_when_transfer_stage_fails(submission_options: Submission
             transport=FakeTransport(events, fail_at=stage),
         )
 
-    # THEN the error propagates and the Pod is terminated
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    # THEN the error propagates and the Pod is stopped
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
 
 
 def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
-    """Terminate only after SSH readiness times out."""
+    """Stop the Pod after SSH readiness times out."""
     # GIVEN a running Pod whose SSH endpoint is not ready
     events: list[tuple[object, ...]] = []
     manager = FakeManager(events, statuses=["RUNNING"] * 100)
@@ -227,6 +227,6 @@ def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
             manager=manager,
             transport=FakeTransport(events, fail_at="readiness"),
         )
-    # THEN no upload occurs and the Pod is terminated
+    # THEN no upload occurs and the Pod is stopped
     assert not any(event[0] == "upload" for event in events)  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("terminate", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.

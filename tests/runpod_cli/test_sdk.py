@@ -14,7 +14,7 @@ from runpod_cli.sdk import RunpodSDKManager, runpod
 def test_sdk_manager_uses_runpod_ssh_key_injection(
     submission_options: SubmissionOptions, monkeypatch: pytest.MonkeyPatch, template_id: str | None
 ) -> None:
-    """Create and delete a Pod through SDK methods without external resources."""
+    """Create and stop a Pod through SDK methods without external resources."""
     # GIVEN SDK operations are faked and unexpected GraphQL key lookup is blocked
     calls: list[tuple[str, object]] = []
     monkeypatch.setattr(runpod, "api_key", None)
@@ -32,13 +32,13 @@ def test_sdk_manager_uses_runpod_ssh_key_injection(
 
     monkeypatch.setattr(runpod, "create_pod", create_pod)
     monkeypatch.setattr(runpod, "get_pod", lambda pod_id: {"id": pod_id, "status": "RUNNING"})
-    monkeypatch.setattr(runpod, "terminate_pod", lambda pod_id: calls.append(("terminate", pod_id)))
+    monkeypatch.setattr(runpod, "stop_pod", lambda pod_id: calls.append(("stop", pod_id)))
 
-    # WHEN a Pod is created, inspected, and terminated
+    # WHEN a Pod is created, inspected, and stopped
     manager = RunpodSDKManager("unit-test-key")
     pod_id = manager.create(replace(submission_options, template_id=template_id))
     pod = manager.get_pod(pod_id)
-    manager.terminate(pod_id)
+    manager.stop(pod_id)
 
     # THEN the optional template, image, and Runpod SSH injection are used
     assert pod_id == "pod-456"  # ruff: ignore[assert] - pytest expectation.
@@ -49,7 +49,7 @@ def test_sdk_manager_uses_runpod_ssh_key_injection(
     assert create_kwargs["ports"] == "22/tcp"  # ruff: ignore[assert] - pytest expectation.
     assert create_kwargs["start_ssh"] is True  # ruff: ignore[assert] - pytest expectation.
     assert "env" not in create_kwargs  # ruff: ignore[assert] - do not forward SSH keys as env.
-    assert calls[-1] == ("terminate", "pod-456")  # ruff: ignore[assert] - pytest expectation.
+    assert calls[-1] == ("stop", "pod-456")  # ruff: ignore[assert] - pytest expectation.
 
 
 def test_sdk_manager_requires_api_key() -> None:
