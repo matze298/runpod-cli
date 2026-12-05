@@ -36,7 +36,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     image: Annotated[str | None, typer.Option(help="Digest-pinned container image (or RUNPOD_IMAGE).")] = None,
     template_id: Annotated[
         str | None,
-        typer.Option(help="Runpod template ID with container settings (or RUNPOD_TEMPLATE_ID)."),
+        typer.Option(help="Optional Runpod template ID for container settings (or RUNPOD_TEMPLATE_ID)."),
     ] = None,
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID (or RUNPOD_GPU_TYPE).")] = None,
     output_dir: Annotated[Path, typer.Option(file_okay=False, show_default=True)] = Path("runpod-output"),
@@ -72,9 +72,7 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
         message = "set --image or RUNPOD_IMAGE to a digest-pinned base image."
         raise typer.BadParameter(message)
     template_id = template_id or env.get("RUNPOD_TEMPLATE_ID", "")
-    if not template_id.strip():
-        message = "set --template-id or RUNPOD_TEMPLATE_ID for container configuration."
-        raise typer.BadParameter(message)
+    template_id = template_id.strip() or None
     gpu_type_id = gpu_type or env.get("RUNPOD_GPU_TYPE", "")
     if not gpu_type_id.strip():
         message = "set --gpu-type or RUNPOD_GPU_TYPE."

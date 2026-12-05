@@ -10,7 +10,7 @@ Install the CLI into an isolated uv tool environment:
 uv tool install .
 ```
 
-This adds `runpod-cli` to your PATH. In this repository, use `uv run runpod-cli` to execute the checked-out version. Register an SSH public key on the Runpod account and select a template and digest-pinned image with compatible Python dependencies, SSH/SFTP, uv, and tar. Store private registry credentials in the Runpod template.
+This adds `runpod-cli` to your PATH. In this repository, use `uv run runpod-cli` to execute the checked-out version. Register an SSH public key on the Runpod account and select a digest-pinned image with compatible Python dependencies, SSH/SFTP, uv, and tar. A template is optional for public images; use one when you need template configuration or private registry credentials.
 
 ## Configure
 
@@ -26,7 +26,7 @@ runpod-cli --help
 |---|---|---|
 | `RUNPOD_API_KEY` | — | required |
 | `RUNPOD_IMAGE` | `--image` | required, pinned by `@sha256:` |
-| `RUNPOD_TEMPLATE_ID` | `--template-id` | required |
+| `RUNPOD_TEMPLATE_ID` | `--template-id` | optional; needed for template configuration or private registry credentials |
 | `RUNPOD_GPU_TYPE` | `--gpu-type` | required |
 | `RUNPOD_REMOTE_WORKDIR` | `--remote-workdir` | `/` |
 | `RUNPOD_REMOTE_PYTHON` | `--remote-python` | `python` |
@@ -45,9 +45,10 @@ runpod-cli submit --project-dir /path/to/project -- python -m example
 To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:
 
 ```bash
-bash scripts/manual_hello_world.sh
+bash scripts/hello_world.sh
 ```
 
+The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It uses `RUNPOD_IMAGE` from the shell or that file; otherwise it defaults to a digest-pinned Runpod base image for a lightweight smoke test.
 This creates a Runpod Pod and attempts to terminate it afterward, so it may incur charges. The script runs Python's standard library to print `Hello from Runpod!` and write `hello-world.txt` into the remote output directory. It downloads that file into a unique `runpod-output/manual-hello-world.*` directory and prints the downloaded contents.
 
 ## Resource discovery

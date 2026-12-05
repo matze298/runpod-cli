@@ -29,7 +29,7 @@ class RunpodSDKManager:
         runpod.api_key = api_key
 
     def create(self, options: SubmissionOptions) -> str:
-        """Create a GPU Pod with the private image and SSH key.
+        """Create a GPU Pod from an image and optional template with the account SSH key.
 
         Returns:
             The newly created Pod ID.

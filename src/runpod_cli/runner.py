@@ -24,7 +24,7 @@ class SubmissionOptions:
     project_dir: Path
     wheel_path: Path
     image_ref: str
-    template_id: str
+    template_id: str | None
     gpu_type_id: str
     command: tuple[str, ...]
     output_dir: Path
@@ -46,9 +46,6 @@ def is_digest_pinned(image_ref: str) -> bool:
 def _validate_options(options: SubmissionOptions) -> None:
     if not is_digest_pinned(options.image_ref):
         message = "Runpod image must be pinned by an @sha256: digest."
-        raise SubmissionError(message)
-    if not options.template_id.strip():
-        message = "A Runpod template ID is required for private image access."
         raise SubmissionError(message)
     if not options.gpu_type_id.strip():
         message = "A Runpod GPU type ID is required."

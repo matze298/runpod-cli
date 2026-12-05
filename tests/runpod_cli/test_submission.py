@@ -49,7 +49,6 @@ def test_missing_api_key_fails_before_building_the_wheel(tmp_path: Path, monkeyp
     ("missing_key", "message"),
     [
         ("RUNPOD_IMAGE", "digest-pinned base image"),
-        ("RUNPOD_TEMPLATE_ID", "RUNPOD_TEMPLATE_ID"),
         ("RUNPOD_GPU_TYPE", "RUNPOD_GPU_TYPE"),
     ],
 )
@@ -65,7 +64,6 @@ def test_missing_runpod_settings_fail_before_building_wheel(
     environment = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
-        "RUNPOD_TEMPLATE_ID": "template-123",
         "RUNPOD_GPU_TYPE": "gpu-123",
     }
     environment.pop(missing_key)
@@ -107,7 +105,6 @@ def test_builds_selected_project_and_preserves_remote_command(tmp_path: Path, mo
     environment = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "ghcr.io/org/repo@sha256:" + "a" * 64,
-        "RUNPOD_TEMPLATE_ID": "template-123",
         "RUNPOD_GPU_TYPE": "gpu-123",
     }
     built: list[tuple[Path, Path]] = []
@@ -167,6 +164,7 @@ def test_builds_selected_project_and_preserves_remote_command(tmp_path: Path, mo
     assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
     assert built[0][0] == project_dir  # ruff: ignore[assert] - pytest expectation.
     options = submitted[0]
+    assert options.template_id is None  # ruff: ignore[assert] - public images do not require a template.
     assert options.command == ("python", "-m", "demo.train", "--epochs", "2")  # ruff: ignore[assert] - pytest expectation.
     assert options.gpu_type_id == "gpu-override"  # ruff: ignore[assert] - pytest expectation.
     assert options.remote_staging_dir.as_posix() == "/scratch/staging"  # ruff: ignore[assert] - pytest expectation.

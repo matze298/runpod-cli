@@ -128,7 +128,6 @@ def test_rejects_image_without_digest_before_creating_pod(
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("template_id", "", "template ID"),
         ("gpu_type_id", "", "GPU type"),
         ("command", (), "command"),
     ],
