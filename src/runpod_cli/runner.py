@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 
 SHA256_HEX_LENGTH = 64
 DEFAULT_REMOTE_STAGING_DIR = PurePosixPath("/runpod-cli-staging")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +107,7 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
     pod_id: str | None = None
     try:  # ruff: ignore[too-many-statements-in-try-clause] - all Pod operations require cleanup.
         pod_id = manager.create(options)
+        logger.info("Submitted Pod %s; waiting for startup and SSH readiness.", pod_id)
         _wait_until_running(
             pod_id,
             manager,
@@ -112,6 +115,7 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
             timeout_seconds=options.startup_timeout_seconds,
             poll_interval_seconds=options.poll_interval_seconds,
         )
+        logger.info("Pod %s is running and SSH is ready; preparing the project.", pod_id)
         wheel_name = options.wheel_path.name
         remote_wheel = options.remote_staging_dir / "wheels" / wheel_name
         transport.upload(pod_id, options.wheel_path, remote_wheel)

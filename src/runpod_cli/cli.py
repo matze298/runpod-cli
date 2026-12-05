@@ -1,6 +1,7 @@
 """Unified Typer command-line application for Runpod."""
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Annotated
@@ -190,6 +191,7 @@ def doctor(
 
 def main() -> None:
     """Run the unified Runpod application."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     app()
 
 

@@ -75,16 +75,12 @@ class RunpodSSHTransport:
         Raises:
             SubmissionRuntimeError: If the remote install fails.
         """
-        command = (
-            self.uv,
-            "pip",
-            "install",
-            "--python",
-            self.python,
-            "--no-deps",
-            str(remote_path),
+        install_command = (
+            f"{shlex.quote(self.uv)} pip install --python "
+            f'"$(command -v {shlex.quote(self.python)})" '
+            f"--no-deps {shlex.quote(str(remote_path))}"
         )
-        result = self.run(pod_id, command)
+        result = self.run(pod_id, ("sh", "-c", install_command))
         if result != 0:
             message = f"Remote wheel installation failed with exit code {result}."
             raise SubmissionRuntimeError(message)
