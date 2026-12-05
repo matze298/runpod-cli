@@ -198,9 +198,9 @@ def test_stops_pod_when_startup_times_out(
     assert all(event[0] == "get" for event in events[1:-1])  # ruff: ignore[assert] - pytest expectation.
 
 
-@pytest.mark.parametrize("stage", ["upload", "install", "download"])
+@pytest.mark.parametrize("stage", ["upload", "prepare_project", "download"])
 def test_stops_pod_when_transfer_stage_fails(submission_options: SubmissionOptions, stage: str) -> None:
-    """Clean up the Pod after transfer, installation, or output retrieval errors."""
+    """Clean up the Pod after upload, project preparation, or output retrieval errors."""
     # GIVEN one transfer stage is configured to fail
     events: list[tuple[object, ...]] = []
 
