@@ -10,4 +10,4 @@ class SubmissionRuntimeError(RuntimeError):
 
 
 class SubmissionTimeoutError(TimeoutError):
-    """The Pod did not become ready before the configured deadline."""
+    """The Pod did not become ready before an explicitly configured deadline."""

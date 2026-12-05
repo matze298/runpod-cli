@@ -57,6 +57,10 @@ Wheel installation uses `uv pip install --no-deps`, so the selected image must a
 runpod-cli submit --project-dir /path/to/project -- python -m example
 ```
 
+Submission waits for the Pod and SSH to become ready without a startup deadline by default, reporting elapsed wait time every 15 seconds. Set `--startup-timeout SECONDS` if you want an explicit limit. Workload stdout and stderr stream to the terminal and are also saved to `<output-dir>-logs/<pod-id>/stdout.log` and `stderr.log`. The CLI does not currently stream Runpod's platform startup logs. After the command finishes, it downloads the configured output directory and stops the Pod.
+
+Detached submission and persistent artifact storage are follow-up work; see [Future work](docs/future-work.md).
+
 ## Manual integration check
 
 To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:

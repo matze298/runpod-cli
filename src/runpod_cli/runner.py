@@ -15,7 +15,9 @@ if TYPE_CHECKING:
     from runpod_cli.ssh import RunpodSSHTransport
 
 SHA256_HEX_LENGTH = 64
+SECONDS_PER_MINUTE = 60
 DEFAULT_REMOTE_STAGING_DIR = PurePosixPath("/runpod-cli-staging")
+STARTUP_PROGRESS_INTERVAL_SECONDS = 15
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +35,7 @@ class SubmissionOptions:
     remote_output_dir: PurePosixPath
     remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
     container_disk_gb: int = 50
-    startup_timeout_seconds: float = 300
+    startup_timeout_seconds: float | None = None
     poll_interval_seconds: float = 2
 
 
@@ -61,8 +63,10 @@ def _validate_options(options: SubmissionOptions) -> None:
     if options.container_disk_gb < 1:
         message = "Container disk size must be positive."
         raise SubmissionError(message)
-    if options.startup_timeout_seconds <= 0 or options.poll_interval_seconds < 0:
-        message = "Startup timeout must be positive and poll interval nonnegative."
+    if (
+        options.startup_timeout_seconds is not None and options.startup_timeout_seconds <= 0
+    ) or options.poll_interval_seconds < 0:
+        message = "Startup timeout must be positive when set and poll interval nonnegative."
         raise SubmissionError(message)
     for path in (options.remote_output_dir, options.remote_staging_dir):
         if not path.is_absolute() or path == PurePosixPath("/") or ".." in path.parts:
@@ -75,10 +79,11 @@ def _wait_until_running(
     manager: RunpodSDKManager,
     transport: RunpodSSHTransport,
     *,
-    timeout_seconds: float,
+    timeout_seconds: float | None,
     poll_interval_seconds: float,
 ) -> None:
-    deadline = time.monotonic() + timeout_seconds
+    started_at = time.monotonic()
+    next_progress_at = started_at + STARTUP_PROGRESS_INTERVAL_SECONDS
     while True:
         pod = manager.get_pod(pod_id)
         state = "UNKNOWN" if pod is None else str(pod.get("desiredStatus", pod.get("status", "UNKNOWN")))
@@ -87,11 +92,24 @@ def _wait_until_running(
         if state in {"EXITED", "TERMINATED", "FAILED"}:
             message = f"Runpod Pod {pod_id} entered terminal state {state}."
             raise SubmissionRuntimeError(message)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        now = time.monotonic()
+        if timeout_seconds is not None and now - started_at >= timeout_seconds:
             message = f"Runpod Pod {pod_id} startup timed out after {timeout_seconds:g}s."
             raise SubmissionTimeoutError(message)
-        time.sleep(min(poll_interval_seconds, remaining))
+        if now >= next_progress_at:
+            elapsed_seconds = int(now - started_at)
+            elapsed = (
+                f"{elapsed_seconds // SECONDS_PER_MINUTE}m {elapsed_seconds % SECONDS_PER_MINUTE}s"
+                if elapsed_seconds >= SECONDS_PER_MINUTE
+                else f"{elapsed_seconds}s"
+            )
+            logger.info("Still waiting for Pod %s startup and SSH readiness; waited %s.", pod_id, elapsed)
+            next_progress_at = now + STARTUP_PROGRESS_INTERVAL_SECONDS
+        sleep_seconds = poll_interval_seconds
+        if timeout_seconds is not None:
+            remaining = timeout_seconds - (now - started_at)
+            sleep_seconds = min(sleep_seconds, max(0, remaining))
+        time.sleep(sleep_seconds)
 
 
 def _stop_for_inspection(pod_id: str, manager: RunpodSDKManager) -> None:
@@ -130,8 +148,12 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
         transport.upload(pod_id, options.wheel_path, remote_wheel)
         transport.install_wheel(pod_id, remote_wheel)
         transport.prepare_output(pod_id, options.remote_output_dir)
-        exit_code = transport.run(pod_id, options.command)
         options.output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir = options.output_dir.resolve()
+        output_name = output_dir.name or "runpod-output"
+        log_root = output_dir.parent / f"{output_name}-logs"
+        log_dir = log_root / pod_id
+        exit_code = transport.run_with_logs(pod_id, options.command, log_dir)
         transport.download_output(pod_id, options.remote_output_dir, options.output_dir)
     except BaseException as error:
         if pod_id is not None:

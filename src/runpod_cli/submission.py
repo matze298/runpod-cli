@@ -51,7 +51,10 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
         typer.Option(envvar="RUNPOD_REMOTE_STAGING_DIR", show_default=True),
     ] = "/runpod-cli-staging",
     container_disk_gb: Annotated[int, typer.Option(min=1, show_default=True)] = 50,
-    startup_timeout: Annotated[float, typer.Option(show_default=True)] = 300.0,
+    startup_timeout: Annotated[
+        float | None,
+        typer.Option(help="Optional startup deadline in seconds; waits indefinitely by default."),
+    ] = None,
     command: Annotated[list[str] | None, typer.Argument()] = None,
 ) -> None:
     """Run COMMAND remotely, retrieve outputs, and stop the Pod for inspection.
@@ -63,8 +66,8 @@ def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-argu
     if not command:
         message = "provide a command after '--'."
         raise typer.BadParameter(message)
-    if startup_timeout <= 0:
-        message = "startup timeout must be greater than zero."
+    if startup_timeout is not None and startup_timeout <= 0:
+        message = "startup timeout must be greater than zero when set."
         raise typer.BadParameter(message)
 
     image_ref = image or env.get("RUNPOD_IMAGE", "")
