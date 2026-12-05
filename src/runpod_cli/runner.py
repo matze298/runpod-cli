@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from rich.console import Console
+
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError, SubmissionTimeoutError
 
 if TYPE_CHECKING:
@@ -135,6 +137,9 @@ def submit(options: SubmissionOptions, *, manager: RunpodSDKManager, transport: 
     try:  # ruff: ignore[too-many-statements-in-try-clause] - all Pod operations require cleanup.
         pod_id = manager.create(options)
         logger.info("Submitted Pod %s; waiting for startup and SSH readiness.", pod_id)
+        if logger.isEnabledFor(logging.INFO):
+            pod_url = f"https://console.runpod.io/pods?id={pod_id}"
+            Console(stderr=True).print(f"Runpod console: [link={pod_url}]{pod_url}[/link]")
         _wait_until_running(
             pod_id,
             manager,
