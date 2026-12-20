@@ -15,7 +15,7 @@ def test_help_lists_target_project_and_image_options() -> None:
     """The CLI help exposes generic project and image selection."""
     # GIVEN the unified CLI
     # WHEN submission help is requested
-    result = CliRunner().invoke(app, ["submit", "--help"], env={"COLUMNS": "160"})
+    result = CliRunner().invoke(app, ["submit-attached", "--help"], env={"COLUMNS": "160"})
     output = Text.from_ansi(result.output).plain
 
     # THEN project and image options are shown
@@ -41,7 +41,7 @@ def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypat
     }
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
+    result = CliRunner().invoke(app, ["submit-attached", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before building
     assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
@@ -75,7 +75,7 @@ def test_missing_runpod_settings_fail_before_packaging_source(
     environment.pop(missing_key)
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
+    result = CliRunner().invoke(app, ["submit-attached", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation reports the setting before building
     assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
@@ -151,7 +151,7 @@ def test_selects_project_bootstrap_and_passes_options_to_submit(
     result = CliRunner().invoke(
         app,
         [
-            "submit",
+            "submit-attached",
             "--project-dir",
             str(project_dir),
             "--gpu-type",

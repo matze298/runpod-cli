@@ -15,6 +15,8 @@ from rich.table import Table
 from rich.text import Text
 
 from runpod_cli.catalog import Cloud, ResourceKind, RunpodCatalog
+from runpod_cli.detached import app as runs_app
+from runpod_cli.detached import submit_command as detached_submit_command
 from runpod_cli.diagnostics import check_configuration
 from runpod_cli.errors import SubmissionRuntimeError
 from runpod_cli.read_api import RunpodReadAPI
@@ -22,10 +24,15 @@ from runpod_cli.submission import submit_command
 
 app = typer.Typer(help="Discover resources and submit workloads to Runpod.", pretty_exceptions_show_locals=False)
 app.command(
-    "submit",
+    "submit-attached",
     help="Run the project's bootstrap script, retrieve outputs, and stop the Pod for log inspection.",
     epilog="Resources: Runpod console (https://www.runpod.io/console). See the package README for setup.",
 )(submit_command)
+app.command(
+    "submit",
+    help="Launch a detached run that stores its results in R2; optionally add --watch for live logs.",
+)(detached_submit_command)
+app.add_typer(runs_app, name="runs")
 
 
 @app.callback()

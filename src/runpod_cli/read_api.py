@@ -1,10 +1,68 @@
 """Read-only Runpod REST v2 operations."""
 
+import json
+from collections.abc import Iterable, Iterator
 from typing import cast
 
 import httpx
 
 from runpod_cli.errors import SubmissionRuntimeError
+
+
+def _decode_log_events(lines: Iterable[str]) -> Iterator[dict[str, object]]:
+    """Decode JSON data records from the SSE stream.
+
+    Yields:
+        Parsed event objects.
+
+    """
+    event_id: str | None = None
+    data_lines: list[str] = []
+    for line in lines:
+        if not line:
+            if data_lines:
+                yield _parse_log_event(event_id, data_lines)
+            event_id = None
+            data_lines = []
+        elif not line.startswith(":"):
+            field, value = _consume_sse_line(line)
+            if field == "id":
+                event_id = value
+            elif field == "data":
+                data_lines.append(value)
+
+
+def _consume_sse_line(line: str) -> tuple[str, str]:
+    """Split one SSE field into name and value.
+
+    Returns:
+        Field name and value.
+    """
+    field, separator, value = line.partition(":")
+    if separator and value.startswith(" "):
+        value = value[1:]
+    return field, value
+
+
+def _parse_log_event(event_id: str | None, data_lines: list[str]) -> dict[str, object]:
+    """Parse one Runpod event data payload.
+
+    Returns:
+        The parsed event.
+
+    Raises:
+        SubmissionRuntimeError: The event JSON is invalid.
+    """
+    try:
+        payload: object = json.loads("\n".join(data_lines))
+    except json.JSONDecodeError as error:
+        message = "Invalid JSON in Runpod log event."
+        raise SubmissionRuntimeError(message) from error
+    if not isinstance(payload, dict) or not isinstance(payload.get("line"), str):
+        message = "Invalid Runpod log event payload."
+        raise SubmissionRuntimeError(message)
+    event = cast("dict[str, object]", payload)
+    return {"id": event_id, **event} if event_id is not None else event
 
 
 class RunpodReadAPI:
@@ -82,3 +140,32 @@ class RunpodReadAPI:
                 raise SubmissionRuntimeError(message)
             cursors.add(cursor)
             params["cursor"] = cursor
+
+    def stream_logs(self, pod_id: str, *, last_event_id: str | None = None) -> Iterator[dict[str, object]]:
+        """Stream Pod log events from Runpod's server-sent event endpoint.
+
+        Ctrl+C or closing the returned iterator closes this HTTP stream only. It
+        does not alter the Pod's lifecycle. Pass the most recently received ID
+        on a later call to resume the stream.
+
+        Yields:
+            Parsed Pod log events.
+
+        Raises:
+            SubmissionRuntimeError: The stream failed or contained malformed events.
+        """
+        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "text/event-stream"}
+        if last_event_id is not None:
+            headers["Last-Event-ID"] = last_event_id
+        try:
+            with self.client.stream(
+                "GET", f"https://api.runpod.io/v2/pods/{pod_id}/logs", headers=headers, timeout=None
+            ) as response:
+                response.raise_for_status()
+                yield from _decode_log_events(response.iter_lines())
+        except httpx.HTTPStatusError as error:
+            message = f"Runpod log stream failed (HTTP {error.response.status_code}). Check pods:read access."
+            raise SubmissionRuntimeError(message) from error
+        except httpx.RequestError as error:
+            message = "Could not read Runpod Pod log stream."
+            raise SubmissionRuntimeError(message) from error

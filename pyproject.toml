@@ -8,6 +8,7 @@ dependencies = [
   "runpod>=2,<3",
   "paramiko",
   "httpx",
+  "boto3>=1.35",
   "rich",
   "python-dotenv",
   "pathspec>=1.1.1",

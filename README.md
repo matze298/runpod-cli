@@ -56,31 +56,40 @@ Set these permissions when creating a restricted key on the [Runpod Credentials 
 
 The CLI uploads source files from `--project-dir`, excluding patterns in its project-root `.runpodignore`. On first submission, it creates that file with defaults for credentials, VCS metadata, virtual environments, caches, and generated outputs, then applies those defaults immediately. It never overwrites an existing file. `.runpodignore` uses gitignore-style patterns and is the sole source filter; review or customize the generated file before future submissions. Existing files are respected exactly and should exclude `.env*` and credential/key files. The API key environment variable is never forwarded to the Pod. Write workload artifacts to the configured remote output directory.
 
-The project-root `runpod_bootstrap.sh` is the remote entrypoint. It runs with no arguments from the remote project directory through POSIX `sh`, and owns dependency setup and workload execution. Use `--bootstrap-script` or `RUNPOD_BOOTSTRAP_SCRIPT` to select another script. For uv-managed projects, a bootstrap can run `uv sync --locked --inexact --no-dev` followed by `uv run --locked --no-sync ...`. uv uses the environment selected by the image's `UV_PROJECT_ENVIRONMENT`, or creates `.venv` in the remote project directory. When an image's venv already has the locked dependencies, sync reuses them and installs the project source; `--inexact` preserves extra image packages. The default remote project directory is `/runpod-cli-project`.
+The project-root `runpod_bootstrap.sh` is the remote entrypoint for both submission modes. It runs with no arguments from the remote project directory through POSIX `sh`, and owns dependency setup and workload execution. `submit-attached` also supports `--bootstrap-script` or `RUNPOD_BOOTSTRAP_SCRIPT` to select another script. For uv-managed projects, a bootstrap can run `uv sync --locked --inexact --no-dev` followed by `uv run --locked --no-sync ...`. uv uses the environment selected by the image's `UV_PROJECT_ENVIRONMENT`, or creates `.venv` in the remote project directory. When an image's venv already has the locked dependencies, sync reuses them and installs the project source; `--inexact` preserves extra image packages. The default remote project directory is `/runpod-cli-project`.
 
-The hello-world bootstrap passes an explicit interpreter to uv: `UV_PYTHON` takes priority, then an existing `UV_PROJECT_ENVIRONMENT/bin/python`, then the interpreter selected by `--remote-python`. This lets uv use the container's Python 3.12.3 when the project's `requires-python` range allows it, instead of downloading the exact `.python-version` pin of 3.12.16. Projects with exact runtime requirements should pin the matching interpreter in their image or bootstrap.
+The attached hello-world bootstrap passes an explicit interpreter to uv: `UV_PYTHON` takes priority, then an existing `UV_PROJECT_ENVIRONMENT/bin/python`, then the interpreter selected by `--remote-python`. This lets uv use the container's Python 3.12.3 when the project's `requires-python` range allows it, instead of downloading the exact `.python-version` pin of 3.12.16. Projects with exact runtime requirements should pin the matching interpreter in their image or bootstrap.
 
 ```bash
-runpod-cli submit --project-dir /path/to/project
+runpod-cli submit --project-dir /path/to/project --max-runtime 6h
+runpod-cli submit --project-dir /path/to/project --max-runtime 6h --watch
+runpod-cli runs list
+runpod-cli runs status <run-id>
+runpod-cli runs download <run-id> --delete
+runpod-cli runs delete <run-id>
 ```
 
-The project must contain `runpod_bootstrap.sh`, or supply a script with `--bootstrap-script PATH`. There is no separate command argument: the bootstrap is the single entrypoint.
+`submit` is detached and returns after the Pod has been created. `--watch` streams live stdout and stderr from Runpod's [Pod log stream](https://docs.runpod.io/api-reference-v2/pods/stream-pod-logs). Ctrl+C stops the local watcher; the run keeps going. The project must contain `runpod_bootstrap.sh`.
 
-After creating a Pod, the CLI prints a clickable Runpod console link. Submission waits for the Pod and SSH to become ready without a startup deadline by default, reporting elapsed wait time every 15 seconds. Set `--startup-timeout SECONDS` if you want an explicit limit. Bootstrap stdout and stderr stream to the terminal and are also saved to `<output-dir>-logs/<pod-id>/stdout.log` and `stderr.log`. The CLI does not currently stream Runpod's platform startup logs. After the bootstrap finishes, it downloads the configured output directory and stops the Pod.
+Configure `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell or `RUNPOD_ENV_FILE`. The R2 bucket must be private and have a lifecycle rule expiring `runs/` objects after 30 days. The CLI uses per-object presigned URLs; the Pod does not receive the R2 account secret. `download --delete` verifies the archive, paths and SHA-256 values before extracting and deleting cloud objects.
 
-## Planned detached runs
+V1 uses one presigned R2 `PutObject` URL, so input and result archives are limited to 4.995 GiB (R2's 5 GiB minus 5 MiB single-request ceiling). Multipart uploads are still missing; this is a transfer implementation limit, not a recommended run size.
 
-Detached submission will be the default. `submit --max-runtime 6h` returns after launch, and `submit --max-runtime 6h --watch` polls run status and streams logs over SSH. Pressing Ctrl+C closes the local watcher without signalling the remote workload. Results stay in object storage until downloaded and verified, explicitly deleted, or expired by lifecycle policy.
+The former SSH workflow remains available as `runpod-cli submit-attached`. It waits for the Pod, runs the bootstrap over SSH, downloads output, and stops the Pod for inspection. `scripts/hello_world.sh` uses this attached path because it demonstrates local output download.
+
+## Detached runs
+
+`submit` creates an ephemeral Runpod Pod with `restarts.policy=NEVER`, `restarts.terminateOnExit=true`, and `stopAt`. The Pod runner executes the project bootstrap as PID 1 and uploads `runs/<run-id>/result.tar.gz`, containing stdout, stderr, output files, and a checksummed manifest. Runpod terminates the Pod when the runner exits. `stopAt` bounds compute if it hangs.
 
 ![Detached run architecture showing the local CLI, generic cloud object storage, the Runpod entrypoint and native Pod lifecycle controls, and local MLflow replay](docs/assets/detached-run-architecture.svg)
 
-The storage interface is provider agnostic. The first implementation will use a private Cloudflare R2 Standard bucket because its S3-compatible API fits the planned backend, downloads have no egress charge, and storage and requests have free allowances. Within those allowances, keeping no data after download and deletion can leave object-storage costs at zero. Configure R2 lifecycle expiry for run objects after 30 days, so forgotten results do not accumulate indefinitely. Cloudflare says expired objects are typically removed within 24 hours after their expiry time. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [R2 object lifecycle](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+The first backend is a private Cloudflare R2 Standard bucket, accessed through its S3-compatible API. Storage and requests have free allowances, and R2 has no egress charge. Actual charges depend on account usage and the current [R2 pricing](https://developers.cloudflare.com/r2/pricing/). Configure a lifecycle rule to expire `runs/` objects after 30 days; Cloudflare says expiry deletion can take up to 24 hours. [R2 object lifecycle](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
 
 [Runpod's native lifecycle controls](https://docs.runpod.io/pods/pod-lifecycle) handle Pod shutdown. Create Pods with `restarts.policy=NEVER` and `restarts.terminateOnExit=true`. Runpod terminates the Pod when its main process exits, including after a failed workload. Finishing an SSH command leaves most template containers running, so the detached entrypoint must run the bootstrap and workload as the main process, upload results, then exit.
 
 Set `stopAt` during creation as a deadline fallback for hangs, with time reserved for uploads. At the deadline Runpod stops the Pod and releases its GPU. Container-disk data can be lost, while an attached Pod volume can remain and incur storage charges. Use ephemeral disk for v1 and reconcile stopped Pods during later CLI use. No always-on service is required.
 
-The proposed `download <run-id> --mlflow --delete` verifies local files and imports structured metrics into localhost MLflow before deleting remote data. Any failed verification or import preserves the remote copy. See the [implementation plan](docs/detached-runs.md) for tasks, failure handling and acceptance tests.
+MLflow import is not included yet. A follow-up local `mlflow import <run-dir>` can replay flat metrics and parameters into localhost MLflow without giving the Pod access to the local tracking server. See the [implementation notes](docs/detached-runs.md) for current limits and remaining verification.
 
 ## Manual integration check
 

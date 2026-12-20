@@ -29,7 +29,7 @@ fi
 RUNPOD_IMAGE="${RUNPOD_IMAGE:-runpod/base:2.1.1-ubuntu2404@sha256:c5838b70cc85d29ef1b30dce9482da51d20872767a5f92ff911d3df854b82f65}"
 RUNPOD_GPU_TYPE="${RUNPOD_GPU_TYPE:-NVIDIA RTX A4000}"
 
-uv run --project "${REPO_ROOT}" runpod-cli submit \
+uv run --project "${REPO_ROOT}" runpod-cli submit-attached \
   --project-dir "${REPO_ROOT}" \
   --image "${RUNPOD_IMAGE}" \
   --gpu-type "${RUNPOD_GPU_TYPE}" \
