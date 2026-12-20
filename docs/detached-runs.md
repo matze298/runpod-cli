@@ -1,75 +1,68 @@
 # Detached runs implementation plan
 
-Proposed, December 2026. See the [architecture](../README.md#planned-detached-runs). Implement in order. Each task includes its own tests under `tests/runpod_cli/`. Keep the existing attached workflow and its stop-for-inspection semantics intact.
+Proposed MVP for one operator. See the [architecture](../README.md#planned-detached-runs).
 
-## 1. Verify the Runpod contract
+## Goal
 
-Use the [Pod lifecycle guide](https://docs.runpod.io/pods/pod-lifecycle) and [REST v2 create endpoint](https://docs.runpod.io/api-reference-v2/pods/create-a-pod). Verify the following request fragment with a disposable, low-cost Pod before relying on it. Generate a future RFC 3339 timestamp at submission time.
+Submit a workload, let it continue after the local CLI exits, then download its logs and outputs after the Pod has shut down. Delete cloud results on successful retrieval, with a 30-day R2 lifecycle expiry as a forgotten-results fallback.
 
-```json
-{
-  "restarts": {"policy": "NEVER", "terminateOnExit": true},
-  "stopAt": "2030-01-01T12:00:00Z"
-}
+## Architecture choices
+
+- Use an ephemeral Runpod Pod. Set `restarts.policy=NEVER`, `restarts.terminateOnExit=true` and a future RFC 3339 `stopAt` when creating it. The entrypoint runs as PID 1, uploads the final result archive, and exits. Runpod terminates the Pod after exit. The deadline stops compute if the entrypoint hangs. A deadline stop can discard unuploaded container-disk data.
+- Stage the filtered source archive and bootstrap script to a private R2 Standard bucket. The Pod downloads its inputs and uploads its completed results through short-lived, run-scoped credentials. Keep the operator's Runpod API key and R2 parent credentials on the local machine.
+- Use one object per run for the final results, `runs/<id>/result.tar.gz`. Include stdout, stderr, output files, and a manifest with exit code, timestamps, file sizes and SHA-256 digests. Object publication is the completion signal. Keep a small `request.json` and Pod binding record beside it for listing and status.
+- The diagram stays provider-neutral. Implement directly against R2's S3 API for v1. Add a provider abstraction only when a second backend is needed.
+- Configure an R2 lifecycle rule for `runs/` to expire every object after 30 days. Cloudflare says expired objects are typically removed within 24 hours. Explicit deletion after successful download removes a run sooner. [R2 lifecycle behavior](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+
+## Commands for v1
+
+```console
+runpod-cli submit --detach --max-runtime 6h
+runpod-cli runs list
+runpod-cli status <run-id>
+runpod-cli download <run-id>
+runpod-cli delete <run-id>
 ```
 
-- Check the installed SDK against these fields. Add a detached REST v2 adapter alongside `sdk.py` if needed. Send both controls in the create request. Never fall back to an unbounded Pod. Read back the policy, deadline and disk configuration. Require Pod read/write permissions and verify termination permissions for cancellation.
-- Use unlocked, unqueued standalone Pods. Locks can block scheduled stops. Exclude Instant Clusters. Confirm the image starts the intended command as PID 1 and provisions no persistent volume, including template defaults. Reject unsupported configurations.
-- Prove clean and nonzero exits terminate without restarting. Separately hang PID 1 and verify the deadline stops compute. Runpod documents a typical delay of up to about 90 seconds. Record observed states, storage charges and how absence is reported. Terminate any remaining test Pod from the console.
+`status` reads the result object and, while it is absent, checks the bound Pod through Runpod's API. `download` verifies the archive before extracting to a new local run directory. `delete` removes only that run's R2 prefix and requires confirmation. `download --delete` can combine verified retrieval with deletion.
 
-## 2. Define records and storage
+No live log following, chunked log protocol, periodic heartbeats, resumable downloads, batch operations, dashboard or automated MLflow import in v1. Logs become available with the completed archive. A future `mlflow import <local-run-dir>` can replay structured metric files to localhost MLflow without coupling tracking outages to run completion or artifact deletion.
 
-Add `run_records.py` and a provider-agnostic S3-compatible `storage.py`. Use a private Cloudflare R2 Standard bucket first because its S3 API fits the abstraction, downloads have no egress fees, and storage and requests include free allowances. Remove stored objects after verified download to keep retained storage within those allowances. Use UUID4 hex run IDs. Configure a bucket lifecycle rule on `runs/` to expire every object after 30 days. Cloudflare says expired objects are typically removed within 24 hours, so set expectations as 30 days plus up to a day for lifecycle processing. The operator's `--delete` path remains immediate. Each JSON record includes schema_version 1 and run_id. Store timestamps in UTC. The bucket is the registry for a fresh CLI installation.
+## Implementation tasks
 
-| Key under runs/&lt;id&gt;/ | Writer | Contents |
-| --- | --- | --- |
-| request.json | CLI | Project, image, GPU, source digest, creation time, workload deadline, stopAt |
-| binding.json | CLI | Pod ID and unique Pod name derived from run ID |
-| input/ | CLI | Filtered source archive and bootstrap |
-| data/started.json | Entrypoint | Start time and Pod ID |
-| data/logs/{stdout,stderr}/00000000.part | Entrypoint | Raw chunks numbered independently per stream |
-| data/artifacts/ | Entrypoint | Regular output files including optional tracking files |
-| data/manifest.json | Entrypoint | Outcome, exit code, end time and array of relative paths, byte counts and SHA-256 digests |
+### 1. Verify provider behavior
 
-Reuse the source filter. Supply short-lived signed reads for exact input objects and [temporary R2 credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/) restricted to the run's data prefix. Verify expiry covers upload grace before provisioning. Use supported secret injection and redact launch configuration. Never include secrets in source archives, records, logs or command arguments. Keep operator keys local. Verify actual prefix isolation and multipart access against a disposable bucket. Treat project code as trusted within its run.
+Check [Runpod Pod lifecycle](https://docs.runpod.io/pods/pod-lifecycle), the REST v2 create endpoint, and the available SDK fields. In a disposable, low-cost run, verify the exit policy, deadline, Pod state lookup, and actual disk defaults.
 
-Test pagination, expired credentials, multipart retries, invalid schema versions and cross-run access denial. Clean up abandoned multipart uploads after the maximum supported lifetime. Keep completed results until explicit deletion.
+Confirm clean and failed main-process exits both terminate the Pod. Confirm `stopAt` stops a hanging Pod and releases GPU billing. Check permissions for create, read and terminate. Configure and inspect the R2 lifecycle rule. Record observed states and cleanup timing. Do not start implementation on assumptions about silently ignored lifecycle fields.
 
-## 3. Package the job entrypoint
+### 2. Add the remote entrypoint and storage flow
 
-Add a versioned runner image and `entrypoint.py` with transfer dependencies independent of the project's environment. Support compatible images only. No SSH daemon or persistent keepalive process is needed.
+Add a small versioned runner image or another repeatable image build that can execute the project bootstrap as PID 1. Keep transfer dependencies independent of project dependencies.
 
-1. Fetch the staged inputs, verify digests, unpack safely and create the configured work and output directories. Publish started.json. Capture setup errors too.
-2. Run the existing bootstrap with sh in its own process group. Drain both streams concurrently to local spool files. Upload numbered chunks every 30 seconds or 1 MiB with bounded retry. Keep network waits off the output readers.
-3. Count provisioning against --max-runtime. At the workload deadline send TERM, then KILL after 30 seconds. Reserve ten additional minutes before stopAt for shutdown and upload. Display both deadlines. Abort retries before stopAt.
-4. Flush logs and upload regular files even after failure. Publish the manifest last with succeeded, failed or timed_out. Exit PID 1 with the workload status or a distinct transfer failure. On incomplete upload leave the manifest absent. Runpod may destroy all remaining local bytes.
+The CLI uploads the filtered input bundle and request record before Pod creation. The Pod receives a short-lived input-read and result-write credential scoped to its run prefix. Reject credentials that expire before the requested runtime plus upload grace period.
 
-Test with a local container, fake storage and controllable time. Cover both exit codes, noisy streams, hung descendants, failed setup and interrupted upload. Assert the container exits and never publishes a false completion marker.
+The entrypoint verifies and safely unpacks inputs, runs the existing bootstrap, captures stdout and stderr to files, and gathers configured outputs. On both success and nonzero workload exit, it builds the final archive, calculates the manifest digests, and uploads the archive with bounded retries. Exit PID 1 after the upload attempt. A failed upload leaves no completion object and the run is reported as incomplete. Do not add heartbeat or log-chunk uploads.
 
-## 4. Wire submission and recovery
+Set `stopAt` later than the workload deadline by a fixed upload grace period. On the workload deadline, send TERM to the process group, then KILL after 30 seconds. Use container disk only. Test a successful run, failed workload, hung workload and interrupted upload with local fixtures and a fake object-store client.
 
-Extend `cli.py`, `submission.py`, `runner.py` and `diagnostics.py`. Validate configuration, positive runtime and credential lifetime before spending money. Persist the request, print the run ID, stage inputs and create the Pod once. Persist the binding and verify lifecycle controls before reporting submission. Distinguish accepted from started. Return without waiting for SSH or training.
+### 3. Add detached submission and retrieval commands
 
-On ambiguous creation, reconcile by exact unique name and request metadata. Never issue a blind second create or terminate by partial name. Report uncertainty if no unique match exists. On a confirmed policy mismatch terminate immediately and report any cleanup failure. Test lost responses and laptop disconnects at each boundary.
+Extend submission to validate R2 and lifecycle configuration before creating a Pod. Generate a UUID run ID, save the request and input bundle, create the Pod once with both native lifecycle controls, persist its Pod ID, then return the run ID and console link. Reconcile an ambiguous create by the exact unique Pod name. Never make a blind second create.
 
-Implement runs list, status, logs --follow and cancel. Combine execution outcome, manifest completeness and provider state independently. Drain log chunks in order. Missing Pod plus missing manifest means incomplete. An API error means unknown. Warn before cancellation discards unflushed data. On status or download offer termination of a confirmed stopped, bound Pod. Never resume automatically because stopping clears stopAt.
+Implement `runs list`, `status`, `download` and `delete` against the request record, Pod API and one result object. Validate archive paths and checksums before publishing a local directory. Do not delete remote results after failed verification. Require a complete archive for automatic deletion. Restrict explicit deletion to the exact run prefix. Handle paginated object deletion and report partial errors.
 
-## 5. Retrieve and delete
+Keep the existing attached submission path working. Test lost create responses, disconnected clients, archive corruption, path traversal, destination conflicts, failed deletion, expired credentials and neighboring runs.
 
-Add `retrieval.py` and CLI commands. Stage under the destination filesystem. Reject traversal, absolute paths, links, duplicate paths and collisions. Verify every manifest entry before atomic publication to runpod-output/&lt;id&gt;/. Include metadata and reconstructed logs. Reverify existing directories on retry. Allow explicit --partial recovery without automatic deletion.
+### 4. Add optional offline MLflow import and release checks
 
-For --delete require a complete verified download, successful requested import and confirmed Pod termination. Remove inputs, outputs and unfinished multipart uploads under the exact run prefix. Check per-object errors, paginate and verify emptiness. Keep request metadata until last for retry. Provide confirmed standalone delete for abandoned inputs or unwanted partial runs after resolving compute state.
+A project may write flat parameters and timestamped metrics JSON alongside its outputs. Add `mlflow import <local-run-dir>` only after the storage flow works. Use the local MLflow tracking URI, preserve metric steps and timestamps, tag with the run ID, and make retries safe. No remote Pod needs access to localhost MLflow.
 
-Test corrupted bytes, interrupted downloads, partial delete failures, destination conflicts and a neighboring run that must remain untouched.
+Run `uv run pytest tests/runpod_cli`, `uv run ruff check`, `uv run ty check` and the repository's `prek` checks. For a bounded live smoke test, submit a short hello-world run, disconnect after acknowledgement, retrieve it from a fresh CLI process, verify logs and output, delete it, and confirm the Pod is terminated and the exact R2 prefix is empty. Test expiry behavior in a disposable prefix or bucket without waiting 30 days by using a temporary short lifecycle rule.
 
-## 6. Replay into localhost MLflow
+## Risks and boundaries
 
-Add optional `tracking.py` and a small producer example. Workloads opt in by writing tracking/params.json (flat string map) and tracking/metrics.jsonl under the output directory. Each line contains key, finite value, epoch-millisecond timestamp and integer step. Preserve plain logs separately.
-
-Use [MlflowClient](https://www.mlflow.org/docs/latest/api_reference/python_api/mlflow.client.html) locally. Support mlflow import &lt;local-run-dir&gt; and download &lt;id&gt; --mlflow --delete. Serialize imports, find or create by runpod.run_id tag, compare existing params and metric histories, replay missing events with original steps and timestamps, then record outcome. Reject conflicting events or ambiguous matches. Keep large artifacts on local disk. Missing tracking files or an unreachable server must prevent automatic deletion.
-
-Test repeat imports and recovery after partial writes against a temporary tracking store. Verify metric history, tags and failed runs. No inbound laptop access is needed.
-
-## 7. Release checks
-
-Run `uv run pytest tests/runpod_cli`, `uv run ruff check` and `uv run ty check`. Keep paid checks separate from CI. Extend the manual hello-world example with a bounded detached smoke test. Disconnect after acceptance, recover from another checkout, verify termination and file contents, replay twice, then delete. Check for residual Pods, disks, objects and multipart uploads. Repeat with failed training and a hung entrypoint. Record costs and cleanup timing. Update the README with actual supported commands only after these checks pass.
+- A Pod, host or network failure before the final archive upload can leave no retrievable output. The deadline bounds compute and the retention rule bounds stored objects. This MVP does not checkpoint training progress.
+- R2 lifecycle deletion is asynchronous and may occur up to about 24 hours after the 30-day expiration.
+- A large result archive needs multipart upload support. Incomplete multipart uploads must be cleaned up by R2 lifecycle rules.
+- R2 is the only implemented provider in v1. S3 compatibility is an implementation detail, not a promise that every provider is supported.
