@@ -23,7 +23,7 @@
   <circle cx="73" cy="177" r="13" fill="#d8e8ff"/><path d="M67 177h12M73 171v12" stroke="#285b9a" stroke-width="1.8" stroke-linecap="round"/>
   <text x="96" y="181" fill="#17324d" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700">Local CLI</text>
   <text x="66" y="209" fill="#52677d" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Stage source and launch Pod</text>
-  <text x="66" y="228" fill="#52677d" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Return after startup is confirmed</text>
+  <text x="66" y="228" fill="#52677d" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Detached by default · --watch polls</text>
 
   <rect x="48" y="382" width="224" height="125" rx="15" fill="#f3f6fa" stroke="#d9e2ec"/>
   <text x="66" y="410" fill="#17324d" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="700">Verified local results</text>
