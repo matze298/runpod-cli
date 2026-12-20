@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from rich.console import Console
@@ -13,34 +12,14 @@ from rich.console import Console
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError, SubmissionTimeoutError
 
 if TYPE_CHECKING:
+    from runpod_cli.options import SubmissionOptions
     from runpod_cli.sdk import RunpodSDKManager
     from runpod_cli.ssh import RunpodSSHTransport
 
 SHA256_HEX_LENGTH = 64
 SECONDS_PER_MINUTE = 60
-DEFAULT_REMOTE_STAGING_DIR = PurePosixPath("/runpod-cli-staging")
-DEFAULT_REMOTE_WORKDIR = PurePosixPath("/runpod-cli-project")
 STARTUP_PROGRESS_INTERVAL_SECONDS = 15
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class SubmissionOptions:
-    """Immutable configuration for one remote bootstrap run."""
-
-    project_dir: Path
-    source_archive_path: Path
-    bootstrap_script_path: Path
-    image_ref: str
-    template_id: str | None
-    gpu_type_id: str
-    output_dir: Path
-    remote_output_dir: PurePosixPath
-    remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
-    remote_workdir: PurePosixPath = DEFAULT_REMOTE_WORKDIR
-    container_disk_gb: int = 50
-    startup_timeout_seconds: float | None = None
-    poll_interval_seconds: float = 2
 
 
 def is_digest_pinned(image_ref: str) -> bool:

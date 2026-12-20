@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Annotated, cast
 
 import typer
 
-from runpod_cli.runner import DEFAULT_REMOTE_WORKDIR, SubmissionOptions, is_digest_pinned, submit
+from runpod_cli.options import DEFAULT_REMOTE_WORKDIR, SubmissionOptions
+from runpod_cli.runner import is_digest_pinned, submit
 from runpod_cli.sdk import RunpodSDKManager
 from runpod_cli.source import build_source_archive
 from runpod_cli.ssh import RunpodSSHTransport

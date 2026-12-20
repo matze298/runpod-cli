@@ -10,7 +10,7 @@ import runpod
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 
 if TYPE_CHECKING:
-    from runpod_cli.runner import SubmissionOptions
+    from runpod_cli.options import SubmissionOptions
 
 
 class RunpodSDKManager:

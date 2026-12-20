@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from runpod_cli import submission
 from runpod_cli.cli import app
-from runpod_cli.runner import SubmissionOptions
+from runpod_cli.options import SubmissionOptions
 
 
 def test_help_lists_target_project_and_image_options() -> None:

@@ -6,7 +6,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from runpod_cli.errors import SubmissionError
-from runpod_cli.runner import SubmissionOptions, submit
+from runpod_cli.options import SubmissionOptions
+from runpod_cli.runner import submit
 from runpod_cli.sdk import RunpodSDKManager
 from runpod_cli.ssh import RunpodSSHTransport
 
