@@ -25,7 +25,7 @@ def _validate_remote_paths(remote_output_dir: str, remote_staging_dir: str, remo
             raise typer.BadParameter(message)
 
 
-def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-arguments] - CLI options.
+def submit_command(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - CLI options.
     context: typer.Context,
     project_dir: Annotated[
         Path,
