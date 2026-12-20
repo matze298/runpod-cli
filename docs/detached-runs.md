@@ -19,7 +19,7 @@ Use the [Pod lifecycle guide](https://docs.runpod.io/pods/pod-lifecycle) and [RE
 
 ## 2. Define records and storage
 
-Add `run_records.py` and `storage.py`. Use a private S3-compatible bucket with R2 Standard as the first target. Use UUID4 hex run IDs. Each JSON record includes schema_version 1 and run_id. Store timestamps in UTC. The bucket is the registry for a fresh CLI installation.
+Add `run_records.py` and a provider-agnostic S3-compatible `storage.py`. Use a private Cloudflare R2 Standard bucket first because its S3 API fits the abstraction, downloads have no egress fees, and storage and requests include free allowances. Remove stored objects after verified download to keep retained storage within those allowances. Use UUID4 hex run IDs. Each JSON record includes schema_version 1 and run_id. Store timestamps in UTC. The bucket is the registry for a fresh CLI installation.
 
 | Key under runs/&lt;id&gt;/ | Writer | Contents |
 | --- | --- | --- |
