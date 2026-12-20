@@ -27,7 +27,7 @@ runpod-cli delete <run-id>
 
 `status` reads the result object and, while it is absent, checks the bound Pod through Runpod's API. `download` verifies the archive before extracting to a new local run directory. `delete` removes only that run's R2 prefix and requires confirmation. `download --delete` can combine verified retrieval with deletion.
 
-`submit` is detached by default and returns after the run is accepted and launched. `--watch` polls status locally but does not attach to or control the remote workload. Ctrl+C exits the watcher and leaves the Pod running. The watcher reports the run ID so it can be checked or downloaded later. Logs become available with the completed archive. No live log following, chunked log protocol, periodic heartbeats, resumable downloads, batch operations, dashboard or automated MLflow import in v1. A future `mlflow import <local-run-dir>` can replay structured metric files to localhost MLflow without coupling tracking outages to run completion or artifact deletion.
+`submit` is detached by default and returns after the run is accepted and launched. `--watch` polls status and tails the run's stdout and stderr spool files over SSH. Ctrl+C closes the local SSH and polling sessions without signalling the remote workload. The run continues and can be watched again by ID. The same logs are included in the final archive. This avoids periodic cloud log uploads. No resumable downloads, batch operations, dashboard or automated MLflow import in v1. A future `mlflow import <local-run-dir>` can replay structured metric files to localhost MLflow without coupling tracking outages to run completion or artifact deletion.
 
 ## Implementation tasks
 
@@ -35,15 +35,15 @@ runpod-cli delete <run-id>
 
 Check [Runpod Pod lifecycle](https://docs.runpod.io/pods/pod-lifecycle), the REST v2 create endpoint, and the available SDK fields. In a disposable, low-cost run, verify the exit policy, deadline, Pod state lookup, and actual disk defaults.
 
-Confirm clean and failed main-process exits both terminate the Pod. Confirm `stopAt` stops a hanging Pod and releases GPU billing. Check permissions for create, read and terminate. Configure and inspect the R2 lifecycle rule. Record observed states and cleanup timing. Do not start implementation on assumptions about silently ignored lifecycle fields.
+Confirm clean and failed main-process exits both terminate the Pod. Confirm `stopAt` stops a hanging Pod and releases GPU billing. Confirm Runpod-injected SSH remains available to `--watch` while the entrypoint supervises the workload. Check permissions for create, read and terminate. Configure and inspect the R2 lifecycle rule. Record observed states and cleanup timing. Do not start implementation on assumptions about silently ignored lifecycle fields.
 
 ### 2. Add the remote entrypoint and storage flow
 
-Add a small versioned runner image or another repeatable image build that can execute the project bootstrap as PID 1. Keep transfer dependencies independent of project dependencies.
+Add a small versioned runner image or another repeatable image build that can execute the project bootstrap as PID 1 and keep the Runpod-injected SSH service available to `--watch` while the workload runs. Keep transfer dependencies independent of project dependencies.
 
 The CLI uploads the filtered input bundle and request record before Pod creation. The Pod receives a short-lived input-read and result-write credential scoped to its run prefix. Reject credentials that expire before the requested runtime plus upload grace period.
 
-The entrypoint verifies and safely unpacks inputs, runs the existing bootstrap, captures stdout and stderr to files, and gathers configured outputs. On both success and nonzero workload exit, it builds the final archive, calculates the manifest digests, and uploads the archive with bounded retries. Exit PID 1 after the upload attempt. A failed upload leaves no completion object and the run is reported as incomplete. Do not add heartbeat or log-chunk uploads.
+The entrypoint verifies and safely unpacks inputs, runs the existing bootstrap, captures stdout and stderr to spool files for SSH tailing, and gathers configured outputs. On both success and nonzero workload exit, it builds the final archive, calculates the manifest digests, and uploads the archive with bounded retries. Exit PID 1 after the upload attempt. A failed upload leaves no completion object and the run is reported as incomplete. Do not add heartbeat or log-chunk uploads.
 
 Set `stopAt` later than the workload deadline by a fixed upload grace period. On the workload deadline, send TERM to the process group, then KILL after 30 seconds. Use container disk only. Test a successful run, failed workload, hung workload and interrupted upload with local fixtures and a fake object-store client.
 
