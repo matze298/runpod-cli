@@ -17,7 +17,8 @@ Submit a workload, let it continue after the local CLI exits, then download its 
 ## Commands for v1
 
 ```console
-runpod-cli submit --detach --max-runtime 6h
+runpod-cli submit --max-runtime 6h
+runpod-cli submit --max-runtime 6h --watch
 runpod-cli runs list
 runpod-cli status <run-id>
 runpod-cli download <run-id>
@@ -26,7 +27,7 @@ runpod-cli delete <run-id>
 
 `status` reads the result object and, while it is absent, checks the bound Pod through Runpod's API. `download` verifies the archive before extracting to a new local run directory. `delete` removes only that run's R2 prefix and requires confirmation. `download --delete` can combine verified retrieval with deletion.
 
-No live log following, chunked log protocol, periodic heartbeats, resumable downloads, batch operations, dashboard or automated MLflow import in v1. Logs become available with the completed archive. A future `mlflow import <local-run-dir>` can replay structured metric files to localhost MLflow without coupling tracking outages to run completion or artifact deletion.
+`submit` is detached by default and returns after the run is accepted and launched. `--watch` polls status locally but does not attach to or control the remote workload. Ctrl+C exits the watcher and leaves the Pod running. The watcher reports the run ID so it can be checked or downloaded later. Logs become available with the completed archive. No live log following, chunked log protocol, periodic heartbeats, resumable downloads, batch operations, dashboard or automated MLflow import in v1. A future `mlflow import <local-run-dir>` can replay structured metric files to localhost MLflow without coupling tracking outages to run completion or artifact deletion.
 
 ## Implementation tasks
 
