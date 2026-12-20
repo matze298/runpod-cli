@@ -68,7 +68,7 @@ After creating a Pod, the CLI prints a clickable Runpod console link. Submission
 
 ## Planned detached runs
 
-The future `submit --detach --max-runtime 6h` flow lets a submitted workload continue after the local CLI exits. Results stay in object storage until downloaded and verified, then deleted on request.
+Detached submission will be the default. `submit --max-runtime 6h` returns after launch, and `submit --max-runtime 6h --watch` polls run status locally. Pressing Ctrl+C stops the watcher only. The Pod continues independently. Results stay in object storage until downloaded and verified, explicitly deleted, or expired by lifecycle policy.
 
 ![Detached run architecture showing the local CLI, generic cloud object storage, the Runpod entrypoint and native Pod lifecycle controls, and local MLflow replay](docs/assets/detached-run-architecture.svg)
 
