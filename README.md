@@ -68,7 +68,19 @@ The project must contain `runpod_bootstrap.sh`, or supply a script with `--boots
 
 After creating a Pod, the CLI prints a clickable Runpod console link. Submission waits for the Pod and SSH to become ready without a startup deadline by default, reporting elapsed wait time every 15 seconds. Set `--startup-timeout SECONDS` if you want an explicit limit. Bootstrap stdout and stderr stream to the terminal and are also saved to `<output-dir>-logs/<pod-id>/stdout.log` and `stderr.log`. The CLI does not currently stream Runpod's platform startup logs. After the bootstrap finishes, it downloads the configured output directory and stops the Pod.
 
-Detached submission and persistent artifact storage are follow-up work; see [Future work](docs/future-work.md).
+## Planned detached runs
+
+Detached submission will be the default. `submit --max-runtime 6h` returns after launch, and `submit --max-runtime 6h --watch` polls run status and streams logs over SSH. Pressing Ctrl+C closes the local watcher without signalling the remote workload. Results stay in object storage until downloaded and verified, explicitly deleted, or expired by lifecycle policy.
+
+![Detached run architecture showing the local CLI, generic cloud object storage, the Runpod entrypoint and native Pod lifecycle controls, and local MLflow replay](docs/assets/detached-run-architecture.svg)
+
+The storage interface is provider agnostic. The first implementation will use a private Cloudflare R2 Standard bucket because its S3-compatible API fits the planned backend, downloads have no egress charge, and storage and requests have free allowances. Within those allowances, keeping no data after download and deletion can leave object-storage costs at zero. Configure R2 lifecycle expiry for run objects after 30 days, so forgotten results do not accumulate indefinitely. Cloudflare says expired objects are typically removed within 24 hours after their expiry time. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [R2 object lifecycle](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+
+[Runpod's native lifecycle controls](https://docs.runpod.io/pods/pod-lifecycle) handle Pod shutdown. Create Pods with `restarts.policy=NEVER` and `restarts.terminateOnExit=true`. Runpod terminates the Pod when its main process exits, including after a failed workload. Finishing an SSH command leaves most template containers running, so the detached entrypoint must run the bootstrap and workload as the main process, upload results, then exit.
+
+Set `stopAt` during creation as a deadline fallback for hangs, with time reserved for uploads. At the deadline Runpod stops the Pod and releases its GPU. Container-disk data can be lost, while an attached Pod volume can remain and incur storage charges. Use ephemeral disk for v1 and reconcile stopped Pods during later CLI use. No always-on service is required.
+
+The proposed `download <run-id> --mlflow --delete` verifies local files and imports structured metrics into localhost MLflow before deleting remote data. Any failed verification or import preserves the remote copy. See the [implementation plan](docs/detached-runs.md) for tasks, failure handling and acceptance tests.
 
 ## Manual integration check
 
