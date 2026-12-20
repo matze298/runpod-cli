@@ -1,31 +1,41 @@
 name: CI
+
 on:
   push:
-    branches: [main]
   pull_request:
+
 permissions:
   contents: read
+
 jobs:
-  test:
+  quality:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
     env:
-      UV_LOCKED: "1"
+      UV_LOCKED: '1'
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v6
-      - name: Install dependencies
-        run: uv sync --all-groups
-      - name: Run quality checks
-        run: uv run prek run --all-files --verbose --show-diff-on-failure
-      - name: Run tests
-        run: uv run pytest
+          persist-credentials: false
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: Install locked development dependencies
+        run: uv sync --locked --group dev
+      - name: Run repository checks
+        run: |
+          uv run prek run --all-files
+          uv run import-linter lint
+
+          uv run pytest --cov
+          uv audit --no-group dev
+          uv build
+
+
+
+      - name: Audit GitHub Actions
+        uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
+        with:
+          advanced-security: false

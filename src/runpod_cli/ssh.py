@@ -13,7 +13,7 @@ from paramiko import SSHException
 from runpod.cli.utils.ssh_cmd import SSHConnection
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
-from runpod_cli.runner import DEFAULT_REMOTE_STAGING_DIR
+from runpod_cli.options import DEFAULT_REMOTE_STAGING_DIR
 
 _DEFAULT_WORKDIR = PurePosixPath("/")
 

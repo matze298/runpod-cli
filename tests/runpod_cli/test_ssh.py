@@ -50,7 +50,7 @@ def test_output_collision_preserves_existing_local_file(tmp_path: Path, monkeypa
         transport.download_output("pod-123", PurePosixPath("/runpod-outputs"), local_output)
 
     # THEN the existing local file remains unchanged
-    assert existing.read_text() == "keep this local result"  # ruff: ignore[assert] - pytest expectation.
+    assert existing.read_text() == "keep this local result"
 
 
 def test_runpod_cli_connection_exit_is_reported_as_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,4 +66,4 @@ def test_runpod_cli_connection_exit_is_reported_as_not_ready(monkeypatch: pytest
     ready = RunpodSSHTransport().is_ready("pod-123")
 
     # THEN the runner can continue polling instead of exiting the process
-    assert ready is False  # ruff: ignore[assert] - pytest expectation.
+    assert ready is False

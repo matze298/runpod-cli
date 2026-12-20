@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from runpod_cli import submission
 from runpod_cli.cli import app
-from runpod_cli.runner import SubmissionOptions
+from runpod_cli.options import SubmissionOptions
 
 
 def test_help_lists_target_project_and_image_options() -> None:
@@ -19,11 +19,11 @@ def test_help_lists_target_project_and_image_options() -> None:
     output = Text.from_ansi(result.output).plain
 
     # THEN project and image options are shown
-    assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
-    assert "--project-dir" in output  # ruff: ignore[assert] - pytest expectation.
-    assert "--image" in output  # ruff: ignore[assert] - pytest expectation.
-    assert "BadParameter" not in output  # ruff: ignore[assert] - help is user-facing.
-    assert "Resources: Runpod console" in output  # ruff: ignore[assert] - help preserves setup pointer.
+    assert result.exit_code == 0
+    assert "--project-dir" in output
+    assert "--image" in output
+    assert "BadParameter" not in output
+    assert "Resources: Runpod console" in output
 
 
 def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,7 +44,7 @@ def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypat
     result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before building
-    assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
+    assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
 
 
 @pytest.mark.parametrize(
@@ -78,8 +78,8 @@ def test_missing_runpod_settings_fail_before_packaging_source(
     result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation reports the setting before building
-    assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
-    assert message in Text.from_ansi(result.output).plain  # ruff: ignore[assert] - pytest expectation.
+    assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
+    assert message in Text.from_ansi(result.output).plain
 
 
 def test_missing_project_metadata_fails_before_packaging_source(
@@ -103,7 +103,7 @@ def test_missing_project_metadata_fails_before_packaging_source(
     result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before packaging project source
-    assert result.exit_code == 2  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
+    assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
 
 
 def test_selects_project_bootstrap_and_passes_options_to_submit(
@@ -169,13 +169,13 @@ def test_selects_project_bootstrap_and_passes_options_to_submit(
     )
 
     # THEN the selected project and bootstrap script reach the runner
-    assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
-    assert packaged[0][0] == project_dir  # ruff: ignore[assert] - pytest expectation.
+    assert result.exit_code == 0
+    assert packaged[0][0] == project_dir
     options = submitted[0]
-    assert options.template_id is None  # ruff: ignore[assert] - public images do not require a template.
-    assert options.gpu_type_id == "gpu-override"  # ruff: ignore[assert] - pytest expectation.
-    assert options.bootstrap_script_path == bootstrap_script  # ruff: ignore[assert] - pytest expectation.
-    assert options.remote_staging_dir.as_posix() == "/scratch/staging"  # ruff: ignore[assert] - pytest expectation.
-    assert str(transport_settings[0]["workdir"]) == "/custom/work"  # ruff: ignore[assert] - pytest expectation.
-    assert transport_settings[0]["python"] == "/opt/venv/bin/python"  # ruff: ignore[assert] - pytest expectation.
-    assert transport_settings[0]["uv"] == "/opt/bin/uv"  # ruff: ignore[assert] - pytest expectation.
+    assert options.template_id is None
+    assert options.gpu_type_id == "gpu-override"
+    assert options.bootstrap_script_path == bootstrap_script
+    assert options.remote_staging_dir.as_posix() == "/scratch/staging"
+    assert str(transport_settings[0]["workdir"]) == "/custom/work"
+    assert transport_settings[0]["python"] == "/opt/venv/bin/python"
+    assert transport_settings[0]["uv"] == "/opt/bin/uv"

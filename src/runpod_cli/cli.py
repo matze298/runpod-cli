@@ -78,7 +78,7 @@ def render_catalog(
             console.print("No matching catalog entries.")
 
 
-def _show_resources(  # ruff: ignore[too-many-arguments] - shared CLI options.
+def _show_resources(  # ruff: ignore[too-many-parameters] - shared CLI options.
     kind: ResourceKind,
     *,
     cloud: Cloud = Cloud.SECURE,

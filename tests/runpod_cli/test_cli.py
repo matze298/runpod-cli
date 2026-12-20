@@ -14,4 +14,4 @@ def test_commands_are_exposed(command: str) -> None:
     result = CliRunner().invoke(app, [command, "--help"])
 
     # THEN help succeeds without contacting Runpod
-    assert result.exit_code == 0  # ruff: ignore[assert] - pytest expectation.
+    assert result.exit_code == 0

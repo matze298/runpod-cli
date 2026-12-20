@@ -28,15 +28,15 @@ def test_catalog_lists_gpu_and_cpu_stock(*, include_unavailable: bool) -> None:
         )
 
     # THEN only GET requests are made and the availability filters reach Runpod
-    assert [request.method for request in calls] == ["GET", "GET"]  # ruff: ignore[assert] - pytest expectation.
-    assert calls[0].url.params["cloud"] == "COMMUNITY"  # ruff: ignore[assert] - pytest expectation.
-    assert calls[0].url.params["count"] == "2"  # ruff: ignore[assert] - pytest expectation.
-    assert calls[1].url.params["vcpuCount"] == "8"  # ruff: ignore[assert] - pytest expectation.
-    assert all(request.url.params["product"] == "POD" for request in calls)  # ruff: ignore[assert]
-    assert all(request.headers["Authorization"] == "Bearer test-key" for request in calls)  # ruff: ignore[assert]
+    assert [request.method for request in calls] == ["GET", "GET"]
+    assert calls[0].url.params["cloud"] == "COMMUNITY"
+    assert calls[0].url.params["count"] == "2"
+    assert calls[1].url.params["vcpuCount"] == "8"
+    assert all(request.url.params["product"] == "POD" for request in calls)
+    assert all(request.headers["Authorization"] == "Bearer test-key" for request in calls)
     expected = ["available", "sold-out"] if include_unavailable else ["available"]
-    assert [row["id"] for row in records["gpus"]] == expected  # ruff: ignore[assert] - pytest expectation.
-    assert [row["id"] for row in records["cpus"]] == expected  # ruff: ignore[assert] - pytest expectation.
+    assert [row["id"] for row in records["gpus"]] == expected
+    assert [row["id"] for row in records["cpus"]] == expected
 
 
 def test_catalog_reports_access_failure() -> None:

@@ -4,7 +4,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from runpod_cli.runner import SubmissionOptions
+from runpod_cli.options import SubmissionOptions
 
 
 @pytest.fixture

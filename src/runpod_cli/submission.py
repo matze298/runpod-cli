@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Annotated, cast
 
 import typer
 
-from runpod_cli.runner import DEFAULT_REMOTE_WORKDIR, SubmissionOptions, is_digest_pinned, submit
+from runpod_cli.options import DEFAULT_REMOTE_WORKDIR, SubmissionOptions
+from runpod_cli.runner import is_digest_pinned, submit
 from runpod_cli.sdk import RunpodSDKManager
 from runpod_cli.source import build_source_archive
 from runpod_cli.ssh import RunpodSSHTransport
@@ -24,7 +25,7 @@ def _validate_remote_paths(remote_output_dir: str, remote_staging_dir: str, remo
             raise typer.BadParameter(message)
 
 
-def submit_command(  # ruff: ignore[too-many-arguments, too-many-positional-arguments] - CLI options.
+def submit_command(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - CLI options.
     context: typer.Context,
     project_dir: Annotated[
         Path,

@@ -12,6 +12,8 @@ uv tool install .
 
 This adds `runpod-cli` to your PATH. In this repository, use `uv run runpod-cli` to execute the checked-out version. Register an SSH public key on the Runpod account and select a digest-pinned image with compatible Python dependencies, SSH/SFTP, uv, and tar. A template is optional for public images; use one when you need template configuration or private registry credentials.
 
+For local development, install the locked environment and Git hooks with `uv run --script setup.py`.
+
 ## Configure
 
 Export environment variables directly, or configure the CLI with a trusted dotenv file. Existing shell variables take precedence; command flags override their matching environment settings. Local environment variables are not forwarded to the Pod.
@@ -115,3 +117,7 @@ uv run pytest
 ```
 
 Never commit API keys.
+
+## Template updates
+
+This repository is generated from the [Python project template](https://github.com/matze298/py-project-template) with Copier. The `template-update` workflow checks for tagged template releases and opens a review pull request. Review generated changes and run project checks before merging.
