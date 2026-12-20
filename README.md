@@ -68,24 +68,15 @@ After creating a Pod, the CLI prints a clickable Runpod console link. Submission
 
 ## Planned detached runs
 
-This design is for a future `submit --detach --max-runtime 6h`. Today's attached submission stays unchanged. After Runpod accepts a detached job, the laptop can go offline. A private Cloudflare R2 Standard bucket holds the logs and results until the operator explicitly deletes them.
+The future `submit --detach --max-runtime 6h` flow lets a submitted workload continue after the local CLI exits. Results stay in object storage until downloaded and verified, then deleted on request.
 
-```mermaid
-flowchart LR
-    CLI[Local CLI] -->|Stage filtered source and bootstrap| R2[(Private R2 bucket)]
-    CLI -->|Create Pod with exit policy and deadline| API[Runpod]
-    API -->|Launch| Job[Container entrypoint]
-    R2 -->|Fetch staged inputs| Job
-    Job -->|Upload logs, outputs, then manifest| R2
-    Job -->|Container exits| API
-    API -->|Terminate on exit or stop at deadline| Pod[Pod lifecycle]
-    R2 -->|Download and verify| Disk[Local run directory]
-    Disk -->|Optional replay| ML[Localhost MLflow]
-```
+![Detached run architecture showing the local CLI, generic cloud object storage, the Runpod entrypoint and native Pod lifecycle controls, and local MLflow replay](docs/assets/detached-run-architecture.svg)
 
-[Runpod's native lifecycle controls](https://docs.runpod.io/pods/pod-lifecycle) handle shutdown. Configure `restarts.policy=NEVER` and `restarts.terminateOnExit=true` at creation. Runpod terminates the Pod when its main process exits, including after a failed job. Finishing an SSH command leaves most template containers running. Detached runs therefore use a compatible image whose main process runs the bootstrap, saves results and exits. No Cloudflare Worker or separate supervisor service is required.
+The storage interface is provider agnostic. The first implementation will use a private Cloudflare R2 Standard bucket because its S3-compatible API fits the planned backend, downloads have no egress charge, and storage and requests have free allowances. Within those allowances, keeping no data after download and deletion can leave object-storage costs at zero. [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
 
-Set `stopAt` at creation as a fallback for hangs, allowing time for uploads. This stops compute and can destroy unuploaded files. A stopped Pod can retain billable storage. Use ephemeral disk only and reconcile stopped Pods on the next CLI visit. [R2 storage and requests](https://developers.cloudflare.com/r2/pricing/) can incur charges above the free allowances. No always-on service is required.
+[Runpod's native lifecycle controls](https://docs.runpod.io/pods/pod-lifecycle) handle Pod shutdown. Create Pods with `restarts.policy=NEVER` and `restarts.terminateOnExit=true`. Runpod terminates the Pod when its main process exits, including after a failed workload. Finishing an SSH command leaves most template containers running, so the detached entrypoint must run the bootstrap and workload as the main process, upload results, then exit.
+
+Set `stopAt` during creation as a deadline fallback for hangs, with time reserved for uploads. At the deadline Runpod stops the Pod and releases its GPU. Container-disk data can be lost, while an attached Pod volume can remain and incur storage charges. Use ephemeral disk for v1 and reconcile stopped Pods during later CLI use. No always-on service is required.
 
 The proposed `download <run-id> --mlflow --delete` verifies local files and imports structured metrics into localhost MLflow before deleting remote data. Any failed verification or import preserves the remote copy. See the [implementation plan](docs/detached-runs.md) for tasks, failure handling and acceptance tests.
 
