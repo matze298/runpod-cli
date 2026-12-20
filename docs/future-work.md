@@ -1,5 +1,7 @@
 # Follow-up: detached runs and persistent outputs
 
+> The [detached runs plan](detached-runs.md) supersedes the storage and lifecycle proposals below. These notes are historical.
+
 The first version keeps `runpod-cli submit` attached until the remote command finishes. It downloads the configured logs and artifacts to the local machine, then stops the Pod. Detached submission and persistent Runpod storage are follow-up work.
 
 ## Proposed detached workflow
