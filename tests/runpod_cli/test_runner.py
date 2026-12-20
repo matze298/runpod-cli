@@ -122,7 +122,7 @@ def test_rejects_image_without_digest_before_creating_pod(
         )
 
     # THEN validation fails before creating a Pod
-    assert events == []  # ruff: ignore[assert] - pytest expectation.
+    assert events == []
 
 
 @pytest.mark.parametrize(
@@ -144,7 +144,7 @@ def test_rejects_missing_submission_settings_before_creating_pod(
         submit(options, manager=FakeManager(events), transport=FakeTransport(events))
 
     # THEN validation fails before creating a Pod
-    assert events == []  # ruff: ignore[assert] - pytest expectation.
+    assert events == []
 
 
 def test_runs_bootstrap_and_cleans_up_after_nonzero_exit(
@@ -162,8 +162,8 @@ def test_runs_bootstrap_and_cleans_up_after_nonzero_exit(
     )
 
     # THEN outputs are retrieved and the Pod is stopped
-    assert result == 7  # ruff: ignore[assert, magic-value-comparison] - pytest expectation.
-    assert [event[0] for event in events] == [  # ruff: ignore[assert] - pytest expectation.
+    assert result == 7  # ruff: ignore[magic-value-comparison] - pytest expectation.
+    assert [event[0] for event in events] == [
         "create",
         "get",
         "upload",
@@ -174,7 +174,7 @@ def test_runs_bootstrap_and_cleans_up_after_nonzero_exit(
         "download",
         "stop",
     ]
-    assert events[6][2] == ("sh", "/runpod-cli-staging/bootstrap.sh")  # ruff: ignore[assert] - pytest expectation.
+    assert events[6][2] == ("sh", "/runpod-cli-staging/bootstrap.sh")
 
 
 def test_stops_pod_when_startup_times_out(
@@ -193,9 +193,9 @@ def test_stops_pod_when_startup_times_out(
         )
 
     # THEN it raises a timeout and stops the Pod
-    assert events[0][0] == "create"  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
-    assert all(event[0] == "get" for event in events[1:-1])  # ruff: ignore[assert] - pytest expectation.
+    assert events[0][0] == "create"
+    assert events[-1] == ("stop", "pod-123")
+    assert all(event[0] == "get" for event in events[1:-1])
 
 
 @pytest.mark.parametrize("stage", ["upload", "prepare_project", "download"])
@@ -213,7 +213,7 @@ def test_stops_pod_when_transfer_stage_fails(submission_options: SubmissionOptio
         )
 
     # THEN the error propagates and the Pod is stopped
-    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert events[-1] == ("stop", "pod-123")
 
 
 def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
@@ -229,5 +229,5 @@ def test_waits_for_ssh_readiness(submission_options: SubmissionOptions) -> None:
             transport=FakeTransport(events, fail_at="readiness"),
         )
     # THEN no upload occurs and the Pod is stopped
-    assert not any(event[0] == "upload" for event in events)  # ruff: ignore[assert] - pytest expectation.
-    assert events[-1] == ("stop", "pod-123")  # ruff: ignore[assert] - pytest expectation.
+    assert not any(event[0] == "upload" for event in events)
+    assert events[-1] == ("stop", "pod-123")

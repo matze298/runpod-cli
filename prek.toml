@@ -14,6 +14,9 @@ id = "trailing-whitespace"
 [[repos.hooks]]
 id = "check-added-large-files"
 
+[[repos.hooks]]
+id = "check-merge-conflict"
+
 [[repos]]
 repo = "local"
 
@@ -27,10 +30,9 @@ priority = 10
 
 [[repos.hooks]]
 id = "ty"
-name = "ty type check (fix)"
-entry = "uv run ty check --fix"
+name = "ty type check"
+entry = "uv run ty check"
 language = "system"
-types_or = ["python", "pyi"]
 pass_filenames = false
 priority = 20
 
@@ -43,10 +45,9 @@ types_or = ["python", "pyi"]
 priority = 30
 
 [[repos.hooks]]
-id = "declared-dependencies"
-name = "Check declared package imports"
-entry = "uv run scripts/check_dependencies.py"
+id = "uv-lock-check"
+name = "uv lock check"
+entry = "uv lock --check"
 language = "system"
 pass_filenames = false
-always_run = true
 priority = 40

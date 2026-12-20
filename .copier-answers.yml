@@ -1,0 +1,13 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY.
+_commit: 60c5e5f
+_src_path: https://github.com/matze298/py-project-template.git
+include_dependency_check: true
+include_devcontainer: false
+include_docker: false
+include_ml_group: false
+include_template_update_workflow: true
+package_name: runpod_cli
+project_mode: package
+project_name: runpod-cli
+project_slug: runpod-cli
+python_version: '3.11'

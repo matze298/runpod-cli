@@ -16,4 +16,4 @@ def test_build_wheel_rejects_directory_without_project_metadata(tmp_path: Path) 
         build_wheel(tmp_path, tmp_path / "wheels")
 
     # THEN a submission error identifies the missing metadata
-    assert "pyproject.toml" in str(error.value)  # ruff: ignore[assert] - pytest expectation.
+    assert "pyproject.toml" in str(error.value)

@@ -26,6 +26,6 @@ def test_pod_listing_paginates_and_omits_secrets() -> None:
         records = RunpodReadAPI(client, "test-key").list_pods()
 
     # THEN both pages are read without revealing container configuration
-    assert [row["id"] for row in records] == ["first", "second"]  # ruff: ignore[assert] - pytest expectation.
-    assert all("env" not in row for row in records)  # ruff: ignore[assert] - pytest expectation.
-    assert all(request.method == "GET" for request in requests)  # ruff: ignore[assert] - pytest expectation.
+    assert [row["id"] for row in records] == ["first", "second"]
+    assert all("env" not in row for row in records)
+    assert all(request.method == "GET" for request in requests)

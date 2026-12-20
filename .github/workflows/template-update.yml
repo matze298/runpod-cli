@@ -1,0 +1,148 @@
+name: Update from Copier template
+
+on:
+  schedule:
+    - cron: "37 6 * * 1"
+      # 06:37 UTC every Monday.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: copier-template-update
+  cancel-in-progress: false
+
+jobs:
+  update-template:
+    if: ${{ github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Record the current template revision
+        id: previous
+        shell: bash
+        run: |
+          revision="$(awk -F': ' '$1 == "_commit" {print $2; exit}' .copier-answers.yml)"
+          printf 'commit=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      - name: Check the existing template update pull request
+        id: update-pr-guard
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.COPIER_UPDATE_TOKEN || github.token }}
+          script: |
+            const branch = "automation/copier-template-update";
+            const { owner, repo } = context.repo;
+
+            const blockRefresh = (message) => {
+              core.setOutput("safe_to_update", "false");
+              core.warning(message);
+            };
+
+            try {
+              const { data: pullRequests } = await github.rest.pulls.list({
+                owner,
+                repo,
+                state: "open",
+                head: `${owner}:${branch}`,
+                per_page: 100,
+              });
+
+              if (pullRequests.length > 1) {
+                blockRefresh(`Found multiple open pull requests for ${branch}; leaving them untouched.`);
+                return;
+              }
+
+              if (pullRequests.length === 0) {
+                try {
+                  await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
+                  blockRefresh(`Branch ${branch} exists without an open pull request; inspect it before reusing it.`);
+                  return;
+                } catch (error) {
+                  if (error.status !== 404) throw error;
+                }
+
+                core.setOutput("safe_to_update", "true");
+                core.info(`No existing ${branch} branch; a new review pull request can be created.`);
+                return;
+              }
+
+              const pullRequest = pullRequests[0];
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                owner,
+                repo,
+                pull_number: pullRequest.number,
+                per_page: 100,
+              });
+              const hasManualCommit = commits.some(
+                (commit) =>
+                  commit.author?.login !== "github-actions[bot]" ||
+                  commit.committer?.login !== "github-actions[bot]",
+              );
+
+              if (hasManualCommit) {
+                blockRefresh(
+                  `Pull request ${pullRequest.html_url} contains a non-automation commit; leaving it untouched.`,
+                );
+                return;
+              }
+
+              core.setOutput("safe_to_update", "true");
+              core.info(`All commits in ${pullRequest.html_url} are from GitHub Actions; it can be refreshed.`);
+            } catch (error) {
+              blockRefresh(`Could not safely inspect ${branch}; skipping the update: ${error.message}`);
+            }
+      - name: Install uv and Python
+        if: ${{ steps.update-pr-guard.outputs.safe_to_update == 'true' }}
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: Apply the latest tagged template release
+        if: ${{ steps.update-pr-guard.outputs.safe_to_update == 'true' }}
+        run: uvx --from "copier>=9.14.1,<10" copier update --defaults
+      - name: Record the updated template revision
+        id: current
+        if: ${{ steps.update-pr-guard.outputs.safe_to_update == 'true' }}
+        shell: bash
+        env:
+          PREVIOUS_COMMIT: ${{ steps.previous.outputs.commit }}
+        run: |
+          revision="$(awk -F': ' '$1 == "_commit" {print $2; exit}' .copier-answers.yml)"
+          source_url="$(awk -F': ' '$1 == "_src_path" {print $2; exit}' .copier-answers.yml)"
+          source_repo="${source_url#https://github.com/}"
+          source_repo="${source_repo#http://github.com/}"
+          source_repo="${source_repo#git@github.com:}"
+          source_repo="${source_repo%.git}"
+          compare_url=""
+          if [[ "$source_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && -n "$PREVIOUS_COMMIT" && "$PREVIOUS_COMMIT" != "$revision" ]]; then
+            compare_url="https://github.com/${source_repo}/compare/${PREVIOUS_COMMIT}...${revision}"
+          fi
+          printf 'commit=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+          printf 'compare_url=%s\n' "$compare_url" >> "$GITHUB_OUTPUT"
+      - name: Open or update the template update pull request
+        if: ${{ steps.update-pr-guard.outputs.safe_to_update == 'true' }}
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.COPIER_UPDATE_TOKEN || github.token }}
+          base: ${{ github.event.repository.default_branch }}
+          branch: automation/copier-template-update
+          delete-branch: true
+          title: "chore: update from Copier template"
+          commit-message: "chore: update from Copier template"
+          author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          committer: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          body: |
+            This pull request applies the latest tagged release of the Copier project template.
+
+            **Template revision:** `${{ steps.previous.outputs.commit }}` → `${{ steps.current.outputs.commit }}`
+            ${{ steps.current.outputs.compare_url }}
+
+            Review the generated changes, resolve any conflicts, and run the project's checks before merging.
+
+            Do not merge this pull request automatically.

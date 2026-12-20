@@ -29,7 +29,7 @@ def test_check_source_tree_resolves_distribution_aliases_and_local_modules(tmp_p
         distributions={"yaml": ["PyYAML"]},
     )
 
-    assert failures == []  # ruff: ignore[assert] - pytest expectation.
+    assert failures == []
 
 
 def test_check_source_tree_reports_undeclared_import_with_line(tmp_path: Path) -> None:
@@ -42,4 +42,4 @@ def test_check_source_tree_reports_undeclared_import_with_line(tmp_path: Path) -
 
     failures = _check_source_tree(source, declared=set(), distributions={})
 
-    assert failures == [f"{module}:2: undeclared import 'requests'"]  # ruff: ignore[assert] - pytest expectation.
+    assert failures == [f"{module}:2: undeclared import 'requests'"]

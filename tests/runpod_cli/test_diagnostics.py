@@ -34,8 +34,8 @@ def test_doctor_checks_remote_configuration(tmp_path: Path) -> None:
         checks = check_configuration(tmp_path, env, client)
 
     # THEN all remote checks pass using GET only
-    assert checks["Pod access"] is None  # ruff: ignore[assert] - pytest expectation.
-    assert checks["GPU catalog"] is None  # ruff: ignore[assert] - pytest expectation.
-    assert checks["SSH public key"] is None  # ruff: ignore[assert] - pytest expectation.
-    assert checks["Template access"] is None  # ruff: ignore[assert] - pytest expectation.
-    assert calls == ["GET"] * 4  # ruff: ignore[assert] - pytest expectation.
+    assert checks["Pod access"] is None
+    assert checks["GPU catalog"] is None
+    assert checks["SSH public key"] is None
+    assert checks["Template access"] is None
+    assert calls == ["GET"] * 4

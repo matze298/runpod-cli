@@ -20,7 +20,7 @@ def test_sdk_manager_uses_runpod_ssh_key_injection(
     monkeypatch.setattr(runpod, "api_key", None)
 
     def unexpected_user_lookup(*, api_key: str) -> dict[str, str]:
-        assert api_key == "unit-test-key"  # ruff: ignore[assert] - fail only if lookup is attempted.
+        assert api_key == "unit-test-key"
         message = "Pod creation should rely on Runpod's start_ssh key injection"
         raise AssertionError(message)
 
@@ -41,15 +41,15 @@ def test_sdk_manager_uses_runpod_ssh_key_injection(
     manager.stop(pod_id)
 
     # THEN the optional template, image, and Runpod SSH injection are used
-    assert pod_id == "pod-456"  # ruff: ignore[assert] - pytest expectation.
-    assert pod == {"id": "pod-456", "status": "RUNNING"}  # ruff: ignore[assert] - pytest expectation.
+    assert pod_id == "pod-456"
+    assert pod == {"id": "pod-456", "status": "RUNNING"}
     create_kwargs = cast("dict[str, object]", calls[0][1])
-    assert create_kwargs["template_id"] == template_id  # ruff: ignore[assert] - pytest expectation.
-    assert create_kwargs["image_name"] == submission_options.image_ref  # ruff: ignore[assert] - pytest expectation.
-    assert create_kwargs["ports"] == "22/tcp"  # ruff: ignore[assert] - pytest expectation.
-    assert create_kwargs["start_ssh"] is True  # ruff: ignore[assert] - pytest expectation.
-    assert "env" not in create_kwargs  # ruff: ignore[assert] - do not forward SSH keys as env.
-    assert calls[-1] == ("stop", "pod-456")  # ruff: ignore[assert] - pytest expectation.
+    assert create_kwargs["template_id"] == template_id
+    assert create_kwargs["image_name"] == submission_options.image_ref
+    assert create_kwargs["ports"] == "22/tcp"
+    assert create_kwargs["start_ssh"] is True
+    assert "env" not in create_kwargs
+    assert calls[-1] == ("stop", "pod-456")
 
 
 def test_sdk_manager_requires_api_key() -> None:
@@ -60,4 +60,4 @@ def test_sdk_manager_requires_api_key() -> None:
         RunpodSDKManager("")
 
     # THEN a validation error names the missing key
-    assert "RUNPOD_API_KEY" in str(error.value)  # ruff: ignore[assert] - pytest expectation.
+    assert "RUNPOD_API_KEY" in str(error.value)
