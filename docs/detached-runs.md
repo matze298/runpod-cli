@@ -40,6 +40,26 @@ The 4.995 GiB threshold is the provider's single-request ceiling: Cloudflare lis
 
 The local CLI suite covers create payloads, ambiguous create reconciliation by exact Pod name, SSE decoding and reconnect headers, object-prefix deletion, corrupt archives, unsafe paths, checksum failures, and destination conflicts. Ruff and the CLI suite pass. The inline remote runner is syntax checked locally.
 
-Run `ty check`, repository `prek` checks, and CI before merge. A live, short Runpod smoke test has not run because it starts billable compute. It must confirm Pod termination for success and failure, `stopAt` behavior, live stdout/stderr delivery, log reconnect, R2 upload/download, explicit deletion, and an empty final run prefix. Configure and inspect the 30 day R2 lifecycle rule separately.
+### Detached Runpod and R2 smoke test
+
+This check starts billable GPU compute. Use a disposable project and a private R2 bucket with the `runs/` 30 day lifecycle rule configured. Set the required environment variables above, and ensure the selected image is digest pinned and supports the CLI's command override. Make the project's `runpod_bootstrap.sh` write a small known file under `$RUNPOD_OUTPUT_DIR` (for example `smoke-test.txt` containing `detached-run-ok`).
+
+From that project directory, submit and watch the short workload:
+
+```console
+runpod-cli submit --project-dir . --max-runtime 15m --watch
+```
+
+Copy the run ID from the `Submitted detached run <run-id>` line. Once the watcher exits, check `runpod-cli runs status <run-id>` reports `COMPLETE`, then download and delete the remote objects:
+
+```console
+runpod-cli runs download <run-id> --output-dir ./smoke-results --delete
+```
+
+Confirm `./smoke-results/<run-id>/smoke-test.txt` contains the expected text, the downloaded logs include the bootstrap output, and the `runs/<run-id>/` prefix is empty in R2. Verify the Pod is terminated in Runpod after the runner exits. Separately inspect the bucket lifecycle rule; do not wait 30 days to validate it.
+
+To test `runs delete` separately, use another completed run and run `runpod-cli runs delete <run-id> --yes`, then confirm its prefix is empty in R2.
+
+This smoke test has not yet been run. It must also cover a failing bootstrap and a hanging workload stopped at `stopAt`; test those separately with disposable runs and short deadlines.
 
 MLflow import remains a follow-up. Since MLflow is local, the Pod will not connect to it. A future local `mlflow import <run-dir>` can replay project-written metric and parameter files after download; import failure should preserve remote results.
