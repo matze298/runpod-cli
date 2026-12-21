@@ -8,7 +8,7 @@ from runpod_cli.cli import app
 from runpod_cli.errors import SubmissionRuntimeError
 
 
-@pytest.mark.parametrize("command", ["get-gpus", "get-cpus", "get-pods", "doctor", "submit", "submit-attached", "runs"])
+@pytest.mark.parametrize("command", ["get-gpus", "get-cpus", "get-pods", "doctor", "submit", "runs"])
 def test_commands_are_exposed(command: str) -> None:
     """Each resource and submission command has standalone help."""
     # GIVEN the unified CLI

@@ -1,7 +1,5 @@
 """Runpod v2 Pod creation and detached run submission service.
 
-Detached runs need the v2 lifecycle fields (`terminateOnExit` and `stopAt`) that
-the attached SSH submission does not use, so Pod creation stays on this API path.
 Shared source, image, GPU, and disk inputs come from SubmissionOptions.
 """
 

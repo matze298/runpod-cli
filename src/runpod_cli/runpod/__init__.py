@@ -1,1 +1,1 @@
-"""Runpod API and SDK adapters."""
+"""Authenticated Runpod API adapters."""

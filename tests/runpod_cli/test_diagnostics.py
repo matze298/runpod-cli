@@ -14,8 +14,11 @@ def test_doctor_checks_remote_configuration(tmp_path: Path) -> None:
     env = {
         "RUNPOD_API_KEY": "test-key",
         "RUNPOD_IMAGE": "example@sha256:" + "a" * 64,
-        "RUNPOD_TEMPLATE_ID": "template-1",
         "RUNPOD_GPU_TYPE": "gpu-1",
+        "R2_ACCOUNT_ID": "account",
+        "R2_ACCESS_KEY_ID": "access",
+        "R2_SECRET_ACCESS_KEY": "secret",
+        "R2_BUCKET": "private",
     }
     calls: list[str] = []
 
@@ -24,8 +27,6 @@ def test_doctor_checks_remote_configuration(tmp_path: Path) -> None:
         payloads = {
             "/v2/pods": {"pods": [], "pagination": {"hasNextPage": False, "nextCursor": None}},
             "/v2/catalog/gpus": {"gpus": [{"id": "gpu-1"}]},
-            "/v2/account/ssh-keys": {"keys": ["public-key"]},
-            "/v2/templates/template-1": {"id": "template-1"},
         }
         return httpx.Response(200, json=payloads[request.url.path])
 
@@ -36,6 +37,5 @@ def test_doctor_checks_remote_configuration(tmp_path: Path) -> None:
     # THEN all remote checks pass using GET only
     assert checks["Pod access"] is None
     assert checks["GPU catalog"] is None
-    assert checks["SSH public key"] is None
-    assert checks["Template access"] is None
-    assert calls == ["GET"] * 4
+    assert checks["R2 storage"] is None
+    assert calls == ["GET"] * 2

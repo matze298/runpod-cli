@@ -1,6 +1,6 @@
 """Shared fixtures for Runpod CLI tests."""
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
 
@@ -24,11 +24,6 @@ def submission_options(tmp_path: Path) -> SubmissionOptions:
         source_archive_path=source_archive_path,
         bootstrap_script_path=bootstrap_script_path,
         image_ref="ghcr.io/org/repo-runpod-base@sha256:" + "a" * 64,
-        template_id="template-123",
         gpu_type_id="NVIDIA GeForce RTX 4090",
-        output_dir=tmp_path / "outputs",
-        remote_output_dir=PurePosixPath("/runpod-outputs"),
         container_disk_gb=50,
-        startup_timeout_seconds=1,
-        poll_interval_seconds=0,
     )

@@ -1,1 +1,0 @@
-"""Tests for attached submissions."""
