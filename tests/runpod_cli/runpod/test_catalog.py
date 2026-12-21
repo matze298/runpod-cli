@@ -3,8 +3,8 @@
 import httpx
 import pytest
 
-from runpod_cli.catalog import Cloud, ResourceKind, RunpodCatalog
 from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.runpod.catalog import Cloud, ResourceKind, RunpodCatalog
 
 
 @pytest.mark.parametrize("include_unavailable", [False, True])

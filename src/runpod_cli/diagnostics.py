@@ -3,14 +3,13 @@
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
-from urllib.parse import quote
 
 import httpx
 
-from runpod_cli.catalog import ResourceKind, RunpodCatalog
 from runpod_cli.errors import SubmissionRuntimeError
-from runpod_cli.read_api import RunpodReadAPI
-from runpod_cli.runner import is_digest_pinned
+from runpod_cli.images import is_digest_pinned
+from runpod_cli.runpod.catalog import ResourceKind, RunpodCatalog
+from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
 def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx.Client) -> dict[str, str | None]:
@@ -20,14 +19,19 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
         Each check mapped to an error message, or None on success.
     """
     key = env.get("RUNPOD_API_KEY", "").strip()
-    template = env.get("RUNPOD_TEMPLATE_ID", "").strip()
     gpu = env.get("RUNPOD_GPU_TYPE", "").strip()
+    storage_configured = all(
+        env.get(key, "").strip() for key in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+    )
     checks: dict[str, str | None] = {
         "Local uv": None if shutil.which("uv") else "uv not found on PATH",
         "Project": None if (project_dir / "pyproject.toml").is_file() else "Missing pyproject.toml",
         "API key": None if key else "Set RUNPOD_API_KEY",
         "Image": None if is_digest_pinned(env.get("RUNPOD_IMAGE", "")) else "Set digest-pinned RUNPOD_IMAGE",
         "GPU type": None if gpu else "Set RUNPOD_GPU_TYPE",
+        "R2 storage": None
+        if storage_configured
+        else "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET",
     }
     if not key:
         return checks
@@ -44,15 +48,4 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
         checks["GPU catalog"] = None if any(row["id"] == gpu for row in catalog["gpus"]) else "Configured GPU not found"
     except SubmissionRuntimeError as error:
         checks["GPU catalog"] = str(error)
-    try:
-        keys = api.get("account/ssh-keys", scope="authentication:read").get("keys")
-        checks["SSH public key"] = None if isinstance(keys, list) and keys else "No registered SSH public keys"
-    except SubmissionRuntimeError as error:
-        checks["SSH public key"] = str(error)
-    if template:
-        try:
-            info = api.get(f"templates/{quote(template, safe='')}", scope="templates:read")
-            checks["Template access"] = None if info.get("id") == template else "Unexpected template response"
-        except SubmissionRuntimeError as error:
-            checks["Template access"] = str(error)
     return checks

@@ -6,6 +6,7 @@ from typing import cast
 import httpx
 
 from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.runpod.auth import bearer_headers
 
 
 class ResourceKind(StrEnum):
@@ -60,7 +61,7 @@ class RunpodCatalog:
             try:
                 response = self.client.get(
                     f"https://api.runpod.io/v2/catalog/{category}",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    headers=bearer_headers(self.api_key),
                     params=params,
                 )
                 response.raise_for_status()

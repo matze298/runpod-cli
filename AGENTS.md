@@ -3,7 +3,7 @@
 ## Project context
 
 - Purpose: standalone CLI for submitting project-defined workloads to Runpod Pods.
-- Architecture: the CLI packages filtered project source, provisions Pods, runs bootstrap scripts over SSH and downloads output.
+- Architecture: the CLI packages filtered project source, provisions ephemeral Runpod Pods, runs project bootstraps as the Pod entrypoint, and stores outputs for later retrieval.
 - Data and security: local API credentials stay on the operator's machine. Workload source and output selection are project-controlled.
 
 ## Project structure and documentation
@@ -31,11 +31,11 @@
 
 ## Project architecture
 
-The standalone CLI uploads a filtered source snapshot, provisions a fresh Runpod Pod, executes the project's bootstrap script, downloads outputs, and stops the Pod. Keep Runpod SDK/API calls in `sdk.py` and `read_api.py`, SSH/SFTP behavior in `ssh.py`, user-facing commands in `cli.py`, and submission orchestration in `submission.py` and `runner.py`.
+The standalone CLI uploads a filtered source snapshot, provisions an ephemeral Runpod Pod, executes the project's bootstrap script, stores results, and relies on Runpod's native lifecycle to shut down the Pod. Keep Runpod API calls under `runpod/`, storage and archive operations under `storage/`, user-facing commands in `cli.py` and `detached/`, and shared submission preparation in `submission.py`.
 
 ## Runpod data and credentials
 
-Keep API keys in private dotenv files or a secret manager. Never forward the local Runpod API key to the Pod. Treat project source and output archives as user data and keep local credentials and generated outputs excluded by `.runpodignore` and `.gitignore`. Preserve the existing attached submission lifecycle unless a separately reviewed design changes it.
+Keep API and object-storage credentials in private dotenv files or a secret manager. Never forward local credentials to the Pod. Treat project source and output archives as user data and keep local credentials and generated outputs excluded by `.runpodignore` and `.gitignore`.
 
 ## Local workflow
 
