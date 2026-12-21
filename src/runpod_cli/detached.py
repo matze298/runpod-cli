@@ -53,19 +53,16 @@ def submit_command(
         raise typer.BadParameter(message)
     runtime_seconds = max_runtime_minutes * 60
     storage = R2Storage.from_environment(dict(env))
-    try:
-        _submit_and_watch(
-            storage,
-            project_dir=project_dir.resolve(),
-            bootstrap_script=bootstrap.resolve(),
-            api_key=api_key,
-            image_ref=image_ref,
-            gpu_type_id=gpu,
-            max_runtime_seconds=runtime_seconds,
-            watch=watch,
-        )
-    except KeyboardInterrupt:
-        typer.echo("Stopped watching locally; the Runpod Pod continues.")
+    _submit_and_watch(
+        storage,
+        project_dir=project_dir.resolve(),
+        bootstrap_script=bootstrap.resolve(),
+        api_key=api_key,
+        image_ref=image_ref,
+        gpu_type_id=gpu,
+        max_runtime_seconds=runtime_seconds,
+        watch=watch,
+    )
 
 
 # ruff: ignore[too-many-parameters] - command-specific context.
@@ -101,4 +98,7 @@ def _submit_and_watch(
             typer.echo(f"Submitted detached run {run_id} (Pod {pod_id})")
             Console().print(f"Runpod console: [link={pod_url}]{pod_url}[/link]")
             if watch:
-                stream_pod_logs(client, api_key, pod_id)
+                try:
+                    stream_pod_logs(client, api_key, pod_id)
+                except KeyboardInterrupt:
+                    typer.echo("Stopped watching locally; the Runpod Pod continues.")

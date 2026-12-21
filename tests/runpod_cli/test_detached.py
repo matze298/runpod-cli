@@ -14,7 +14,11 @@ import pytest
 from runpod_cli.detached_service import create_detached_pod
 from runpod_cli.pod_launcher import POD_BOOTSTRAP
 from runpod_cli.pod_runner import run_bootstrap
-from runpod_cli.run_archive import extract_result_archive, package_detached_run_inputs, write_result_archive
+from runpod_cli.run_archive import (
+    extract_result_archive,
+    package_detached_run_inputs,
+    write_result_archive,
+)
 
 
 def _archive(run_id: str, *, name: str = "outputs/model.bin") -> bytes:
@@ -84,6 +88,25 @@ def test_result_archive_keeps_run_metadata_and_outputs(tmp_path: Path) -> None:
     assert json.loads((target / "manifest.json").read_text())["run_id"] == "run-1"
 
 
+def test_result_archive_rejects_output_directory_symlink(tmp_path: Path) -> None:
+    """Reject a symlink at the output root before archiving its target."""
+    # GIVEN a result root and output path that points to another directory
+    root = tmp_path / "runner"
+    root.mkdir()
+    (root / "stdout.log").touch()
+    (root / "stderr.log").touch()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    output = tmp_path / "runpod-outputs"
+    output.symlink_to(outside, target_is_directory=True)
+
+    # WHEN result archive writing checks the output tree
+    with pytest.raises(ValueError, match="symlink"):
+        write_result_archive(root, output, {"run_id": "run-1"})
+
+    # THEN the symlink target is not archived
+
+
 def test_result_extraction_rejects_unsafe_paths(tmp_path: Path) -> None:
     """Reject archive paths that escape the temporary extraction directory."""
     # GIVEN a result archive containing a parent traversal
@@ -121,6 +144,22 @@ def test_pod_runner_captures_logs_and_enforces_workload_deadline(tmp_path: Path)
     exit_code, timed_out = run_bootstrap(project, bootstrap, stdout_path, stderr_path, 1)
 
     # THEN the runner terminates it
+    assert timed_out
+    assert exit_code != 0
+
+
+def test_pod_runner_enforces_deadline_after_bootstrap_closes_output(tmp_path: Path) -> None:
+    """Keep the runtime deadline active after both output pipes close."""
+    # GIVEN a bootstrap that closes its inherited output pipes and then sleeps
+    project = tmp_path / "project"
+    project.mkdir()
+    bootstrap = tmp_path / "bootstrap.sh"
+    bootstrap.write_text("exec >/dev/null 2>&1; sleep 10\n")
+
+    # WHEN the runner applies a one-second workload deadline
+    exit_code, timed_out = run_bootstrap(project, bootstrap, tmp_path / "stdout.log", tmp_path / "stderr.log", 1)
+
+    # THEN the process is stopped at the deadline despite having no open output pipes
     assert timed_out
     assert exit_code != 0
 

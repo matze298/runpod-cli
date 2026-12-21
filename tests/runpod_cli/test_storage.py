@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
+from runpod_cli.run_archive import download_run_result_from_storage
 from runpod_cli.storage import RunStorage
 
 
@@ -129,3 +130,21 @@ def test_failed_object_delete_is_reported() -> None:
 
     with pytest.raises(SubmissionRuntimeError, match="Could not delete objects"):
         RunStorage(FailedS3(), "private").delete_run("a1")
+
+
+def test_download_rejects_path_like_run_id_before_creating_directories(tmp_path: Path) -> None:
+    """Validate the run ID before using it as a local path component."""
+    # GIVEN a run ID that would escape the selected output directory
+    output = tmp_path / "results"
+
+    # WHEN the download starts
+    with pytest.raises(SubmissionError, match="Run ID"):
+        download_run_result_from_storage(
+            RunStorage(FakeS3(), "private"),
+            "../escaped/run",
+            output,
+            delete_after_download=False,
+        )
+
+    # THEN no path outside the selected output directory is created
+    assert not (tmp_path / "escaped").exists()

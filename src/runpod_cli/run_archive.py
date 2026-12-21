@@ -50,6 +50,7 @@ def download_run_result_from_storage(
     Raises:
         ValueError: The destination already exists or the result is invalid.
     """
+    run_prefix = storage.run_prefix(run_id)
     target = output_parent.resolve() / run_id
     if target.exists():
         msg = f"Destination already exists: {target}"
@@ -59,7 +60,7 @@ def download_run_result_from_storage(
         staging_root = Path(temp)
         archive_path = staging_root / "result.tar.gz"
         extracted = staging_root / "result"
-        storage.download_to(f"{storage.run_prefix(run_id)}result.tar.gz", archive_path)
+        storage.download_to(f"{run_prefix}result.tar.gz", archive_path)
         extract_result_archive(archive_path, extracted, run_id)
         extracted.replace(target)
     if delete_after_download:
@@ -76,7 +77,7 @@ def write_result_archive(root: Path, output: Path, manifest: dict[str, object]) 
     Raises:
         ValueError: Workload outputs contain a symlink.
     """
-    if any(path.is_symlink() for path in output.rglob("*")):
+    if output.is_symlink() or any(path.is_symlink() for path in output.rglob("*")):
         msg = "workload outputs cannot contain symlinks"
         raise ValueError(msg)
     result = root / "result.tar.gz"

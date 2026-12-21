@@ -100,7 +100,7 @@ def run_bootstrap(
             deadline = time.monotonic() + max_runtime_seconds
             terminated_at: float | None = None
             timed_out = False
-            while selector.get_map():
+            while process.poll() is None or selector.get_map():
                 for key, _ in selector.select(timeout=SELECT_TIMEOUT_SECONDS):
                     fileobj = cast("IO[bytes]", key.fileobj)
                     chunk = os.read(fileobj.fileno(), 65536)
