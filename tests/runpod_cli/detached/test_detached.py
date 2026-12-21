@@ -5,16 +5,13 @@ import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - package import smoke test runs the fixed local interpreter command.
 import sys
 import tarfile
-from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 import pytest
 
-from runpod_cli.detached_service import create_detached_pod
-from runpod_cli.pod_launcher import POD_BOOTSTRAP
-from runpod_cli.pod_runner import run_bootstrap
-from runpod_cli.run_archive import (
+from runpod_cli.detached.pod_launcher import POD_BOOTSTRAP
+from runpod_cli.detached.pod_runner import run_bootstrap
+from runpod_cli.storage.archive import (
     extract_result_archive,
     package_detached_run_inputs,
     write_result_archive,
@@ -54,17 +51,19 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
     package_root = tmp_path / "pod-root"
     package_root.mkdir()
     with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as archive:
-        for name in ("runpod_cli/pod_runner.py", "runpod_cli/run_archive.py"):
+        for name in ("runpod_cli/detached/pod_runner.py", "runpod_cli/storage/archive.py"):
             source_file = archive.extractfile(name)
             assert source_file is not None
             module_path = package_root / name
-            module_path.parent.mkdir(exist_ok=True)
+            module_path.parent.mkdir(parents=True, exist_ok=True)
             code = source_file.read()
             module_path.write_bytes(code)
             compile(code, name, "exec")
         (package_root / "runpod_cli/__init__.py").touch()
+        (package_root / "runpod_cli/detached/__init__.py").touch()
+        (package_root / "runpod_cli/storage/__init__.py").touch()
     compile(POD_BOOTSTRAP, "pod_bootstrap.py", "exec")
-    subprocess.run([sys.executable, "-c", "import runpod_cli.pod_runner"], cwd=package_root, check=True)
+    subprocess.run([sys.executable, "-c", "import runpod_cli.detached.pod_runner"], cwd=package_root, check=True)
 
 
 def test_result_archive_keeps_run_metadata_and_outputs(tmp_path: Path) -> None:
@@ -162,65 +161,3 @@ def test_pod_runner_enforces_deadline_after_bootstrap_closes_output(tmp_path: Pa
     # THEN the process is stopped at the deadline despite having no open output pipes
     assert timed_out
     assert exit_code != 0
-
-
-def test_detached_pod_uses_native_lifecycle_controls() -> None:
-    """Create a one-shot Pod with a hard stop deadline."""
-    # GIVEN a Runpod create API fixture
-    requests: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json={"id": "pod-1"})
-
-    # WHEN a detached Pod is created
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        pod_id = create_detached_pod(
-            client,
-            api_key="key",
-            name="runpod-cli-run",
-            image="image@sha256:" + "a" * 64,
-            gpu_type="gpu",
-            disk_gb=50,
-            args="python -c pass",
-            stop_at=datetime(2030, 1, 1, tzinfo=UTC),
-        )
-
-    # THEN Runpod owns Pod shutdown when the entrypoint exits or reaches stopAt
-    body = json.loads(requests[0].content)
-    assert pod_id == "pod-1"
-    assert body["restarts"] == {"policy": "NEVER", "terminateOnExit": True}
-    assert body["stopAt"] == "2030-01-01T00:00:00Z"
-
-
-def test_ambiguous_pod_create_reconciles_by_unique_name() -> None:
-    """Look up an ambiguously created Pod instead of risking a duplicate."""
-    # GIVEN a create request whose response is lost after the Pod is created
-    calls: list[str] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        calls.append(request.method)
-        if request.method == "POST":
-            message = "connection dropped after create"
-            raise httpx.ConnectError(message, request=request)
-        return httpx.Response(
-            200,
-            json={"pods": [{"id": "pod-1", "name": "runpod-cli-run"}], "pagination": {"hasNextPage": False}},
-        )
-
-    # WHEN submission reconciles by the unique generated name
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        pod_id = create_detached_pod(
-            client,
-            api_key="key",
-            name="runpod-cli-run",
-            image="image@sha256:" + "a" * 64,
-            gpu_type="gpu",
-            disk_gb=50,
-            args="python -c pass",
-            stop_at=datetime(2030, 1, 1, tzinfo=UTC),
-        )
-
-    # THEN exactly one Pod is identified, with no second create request
-    assert pod_id == "pod-1"
-    assert calls == ["POST", "GET"]

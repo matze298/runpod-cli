@@ -12,73 +12,20 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-import httpx
-
-from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
-from runpod_cli.pod_launcher import build_pod_command
-from runpod_cli.read_api import RunpodReadAPI
-from runpod_cli.run_archive import MAX_SINGLE_UPLOAD_BYTES, package_detached_run_inputs
+from runpod_cli.detached.pod_launcher import build_pod_command
+from runpod_cli.errors import SubmissionError
+from runpod_cli.runpod.pods import create_detached_pod
+from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, package_detached_run_inputs
 
 if TYPE_CHECKING:
+    import httpx
+
     from runpod_cli.options import SubmissionOptions
-    from runpod_cli.storage import RunStorage
+    from runpod_cli.storage.backend import RunStorage
 
 
 UPLOAD_GRACE_SECONDS = 1800
 MAX_PRESIGN_SECONDS = 604800
-
-
-# ruff: ignore[too-many-parameters] - map the documented Runpod create-Pod fields directly.
-def create_detached_pod(
-    client: httpx.Client,
-    *,
-    api_key: str,
-    name: str,
-    image: str,
-    gpu_type: str,
-    disk_gb: int,
-    args: str,
-    stop_at: datetime,
-) -> str:
-    """Create a Pod with native exit and deadline lifecycle controls.
-
-    Returns:
-        The created or reconciled Pod ID.
-
-    Raises:
-        SubmissionRuntimeError: Runpod rejected the request or the Pod ID is ambiguous.
-    """
-    body = {
-        "name": name,
-        "image": image,
-        "gpu": {"id": gpu_type, "count": 1},
-        "disk": disk_gb,
-        "args": args,
-        "startSsh": False,
-        "restarts": {"policy": "NEVER", "terminateOnExit": True},
-        "stopAt": stop_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
-    }
-    try:
-        response = client.post(
-            "https://api.runpod.io/v2/pods",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json=body,
-        )
-        response.raise_for_status()
-        payload: object = response.json()
-    except (httpx.HTTPError, ValueError) as error:
-        try:
-            matches = [record for record in RunpodReadAPI(client, api_key).list_pods() if record.get("name") == name]
-        except SubmissionRuntimeError:
-            matches = []
-        if len(matches) == 1:
-            return str(matches[0]["id"])
-        message = f"Could not confirm detached Pod {name}; inspect Runpod by this exact name before retrying."
-        raise SubmissionRuntimeError(message) from error
-    if not isinstance(payload, dict) or not isinstance(payload.get("id"), str):
-        message = f"Runpod created Pod {name} without returning its ID; inspect Runpod before retrying."
-        raise SubmissionRuntimeError(message)
-    return str(payload["id"])
 
 
 def submit_detached(

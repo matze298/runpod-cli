@@ -9,7 +9,7 @@ from typing import Self
 
 import pytest
 
-from runpod_cli.ssh import RunpodSSHTransport
+from runpod_cli.attached.ssh import RunpodSSHTransport
 
 
 class FakeConnection:

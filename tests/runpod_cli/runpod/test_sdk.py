@@ -7,7 +7,7 @@ import pytest
 
 from runpod_cli.errors import SubmissionError
 from runpod_cli.options import SubmissionOptions
-from runpod_cli.sdk import RunpodSDKManager, runpod
+from runpod_cli.runpod.sdk import RunpodSDKManager, runpod
 
 
 @pytest.mark.parametrize("template_id", ["template-123", None])

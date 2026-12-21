@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import IO, cast
 from urllib.parse import urlsplit
 
-from runpod_cli.run_archive import MAX_SINGLE_UPLOAD_BYTES, extract_archive_safely, write_result_archive
+from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, extract_archive_safely, write_result_archive
 
 TERMINATION_GRACE_SECONDS = 30
 UPLOAD_TIMEOUT_SECONDS = 300

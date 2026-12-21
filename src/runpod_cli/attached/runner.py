@@ -10,24 +10,16 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError, SubmissionTimeoutError
+from runpod_cli.images import is_digest_pinned
 
 if TYPE_CHECKING:
+    from runpod_cli.attached.ssh import RunpodSSHTransport
     from runpod_cli.options import SubmissionOptions
-    from runpod_cli.sdk import RunpodSDKManager
-    from runpod_cli.ssh import RunpodSSHTransport
+    from runpod_cli.runpod.sdk import RunpodSDKManager
 
-SHA256_HEX_LENGTH = 64
 SECONDS_PER_MINUTE = 60
 STARTUP_PROGRESS_INTERVAL_SECONDS = 15
 logger = logging.getLogger(__name__)
-
-
-def is_digest_pinned(image_ref: str) -> bool:
-    """Return whether an image reference ends in a complete SHA-256 digest."""
-    if "@sha256:" not in image_ref:
-        return False
-    digest = image_ref.rsplit("@sha256:", maxsplit=1)[-1]
-    return len(digest) == SHA256_HEX_LENGTH and all(char in "0123456789abcdef" for char in digest)
 
 
 def _validate_options(options: SubmissionOptions) -> None:

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from rich.console import Console
 
-from runpod_cli.read_api import RunpodReadAPI
+from runpod_cli.runpod.read_api import RunpodReadAPI
 
 if TYPE_CHECKING:
     import httpx

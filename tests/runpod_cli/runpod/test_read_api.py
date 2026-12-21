@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from runpod_cli.errors import SubmissionRuntimeError
-from runpod_cli.read_api import RunpodReadAPI
+from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
 def test_pod_listing_paginates_and_omits_secrets() -> None:

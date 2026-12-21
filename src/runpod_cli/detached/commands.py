@@ -5,18 +5,21 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Annotated, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
 import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
 
+from runpod_cli.detached.logs import stream_pod_logs
 from runpod_cli.errors import SubmissionRuntimeError
-from runpod_cli.read_api import RunpodReadAPI
-from runpod_cli.run_archive import download_run_result_from_storage
-from runpod_cli.run_logs import stream_pod_logs
-from runpod_cli.storage import R2Storage, RunStorage
+from runpod_cli.runpod.read_api import RunpodReadAPI
+from runpod_cli.storage.archive import download_run_result_from_storage
+from runpod_cli.storage.r2 import R2Storage
+
+if TYPE_CHECKING:
+    from runpod_cli.storage.backend import RunStorage
 
 app = typer.Typer(help="List and retrieve detached runs.")
 

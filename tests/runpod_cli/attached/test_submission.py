@@ -6,7 +6,7 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
-from runpod_cli import submission
+from runpod_cli.attached import submission
 from runpod_cli.cli import app
 from runpod_cli.options import SubmissionOptions
 

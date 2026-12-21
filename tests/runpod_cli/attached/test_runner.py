@@ -5,11 +5,11 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from runpod_cli.attached.runner import submit
+from runpod_cli.attached.ssh import RunpodSSHTransport
 from runpod_cli.errors import SubmissionError
 from runpod_cli.options import SubmissionOptions
-from runpod_cli.runner import submit
-from runpod_cli.sdk import RunpodSDKManager
-from runpod_cli.ssh import RunpodSSHTransport
+from runpod_cli.runpod.sdk import RunpodSDKManager
 
 
 class FakeTransferError(RuntimeError):

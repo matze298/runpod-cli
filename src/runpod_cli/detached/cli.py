@@ -5,18 +5,21 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 import typer
 from rich.console import Console
 
-from runpod_cli.detached_service import submit_detached
+from runpod_cli.detached.logs import stream_pod_logs
+from runpod_cli.detached.service import submit_detached
+from runpod_cli.images import is_digest_pinned
 from runpod_cli.options import SubmissionOptions
-from runpod_cli.run_logs import stream_pod_logs
-from runpod_cli.runner import is_digest_pinned
 from runpod_cli.source import build_source_archive
-from runpod_cli.storage import R2Storage, RunStorage
+from runpod_cli.storage.r2 import R2Storage
+
+if TYPE_CHECKING:
+    from runpod_cli.storage.backend import RunStorage
 
 
 # ruff: ignore[too-many-parameters, too-many-positional-parameters, boolean-positional-parameter-default] - CLI wrapper.

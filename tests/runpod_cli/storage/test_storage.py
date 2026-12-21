@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
-from runpod_cli.run_archive import download_run_result_from_storage
-from runpod_cli.storage import RunStorage
+from runpod_cli.storage.archive import download_run_result_from_storage
+from runpod_cli.storage.backend import RunStorage
 
 
 class FakePaginator:

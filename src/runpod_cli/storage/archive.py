@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from runpod_cli.storage import RunStorage
+    from runpod_cli.storage.backend import RunStorage
 
 
 MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
@@ -26,9 +26,12 @@ def package_detached_run_inputs(source_archive: Path, bootstrap_script: Path) ->
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         archive.add(source_archive, arcname="project.tar.gz")
         archive.add(bootstrap_script, arcname="bootstrap.sh")
-        package_dir = Path(__file__).parent
-        for module in ("__init__.py", "pod_runner.py", "run_archive.py"):
-            archive.add(package_dir / module, arcname=f"runpod_cli/{module}")
+        package_root = Path(__file__).parents[1]
+        archive.add(package_root / "__init__.py", arcname="runpod_cli/__init__.py")
+        archive.add(package_root / "detached/__init__.py", arcname="runpod_cli/detached/__init__.py")
+        archive.add(package_root / "storage/__init__.py", arcname="runpod_cli/storage/__init__.py")
+        archive.add(package_root / "detached/pod_runner.py", arcname="runpod_cli/detached/pod_runner.py")
+        archive.add(package_root / "storage/archive.py", arcname="runpod_cli/storage/archive.py")
     return buffer.getvalue()
 
 
