@@ -16,12 +16,11 @@ For local development, install the locked environment and Git hooks with `uv run
 
 ## Configure
 
-Export environment variables directly, or configure the CLI with a trusted dotenv file. Existing shell variables take precedence; command flags override their matching environment settings. Local environment variables are not forwarded to the Pod.
+Export environment variables directly, or place settings in `.env` and `.env.runpod` in the current directory. The CLI loads both automatically, with `.env.runpod` overriding matching values from `.env`; variables already set in the shell take precedence over both. Use `--env-file PATH` or `RUNPOD_ENV_FILE` to select one file explicitly. Command flags override their matching environment settings. Local environment variables are not forwarded to the Pod.
 
 ```bash
 cp .env.runpod.example .env.runpod
 chmod 600 .env.runpod
-export RUNPOD_ENV_FILE="$PWD/.env.runpod"
 runpod-cli --help
 ```
 
@@ -64,9 +63,9 @@ runpod-cli runs download <run-id> --delete
 runpod-cli runs delete <run-id>
 ```
 
-`submit` is detached and returns after the Pod has been created. `--watch` streams live stdout and stderr from Runpod's [Pod log stream](https://docs.runpod.io/api-reference-v2/pods/stream-pod-logs). Ctrl+C stops the local watcher; the run keeps going. The project must contain `runpod_bootstrap.sh`.
+`submit` is detached and returns after the Pod has been created. `--watch` streams live container and system logs from Runpod's [Pod log stream](https://docs.runpod.io/api-reference-v2/pods/stream-pod-logs), then exits when the result archive is stored. Ctrl+C stops the local watcher; the run keeps going. The project must contain `runpod_bootstrap.sh`.
 
-Configure `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell or `RUNPOD_ENV_FILE`. The R2 bucket must be private and have a lifecycle rule expiring `runs/` objects after 30 days. The CLI uses per-object presigned URLs; the Pod does not receive the R2 account secret. `download --delete` verifies the archive, paths and SHA-256 values before extracting and deleting cloud objects.
+Configure `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell, `.env`, or `.env.runpod`. The R2 bucket must be private and have a lifecycle rule expiring `runs/` objects after 30 days. The CLI uses per-object presigned URLs; the Pod does not receive the R2 account secret. `download --delete` verifies the archive, paths and SHA-256 values before extracting and deleting cloud objects.
 
 V1 uses one presigned R2 `PutObject` URL, so input and result archives are limited to 4.995 GiB (R2's 5 GiB minus 5 MiB single-request ceiling). Multipart uploads are still missing; this is a transfer implementation limit, not a recommended run size.
 
@@ -101,7 +100,6 @@ This check creates a real GPU Pod and uses R2, so it can incur compute and stora
 2. Load the settings and check local configuration and read-only API access:
 
    ```bash
-   export RUNPOD_ENV_FILE="$PWD/.env.runpod"
    uv run runpod-cli doctor --project-dir "$PWD"
    ```
 

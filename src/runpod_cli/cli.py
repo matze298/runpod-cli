@@ -8,7 +8,7 @@ from typing import Annotated
 
 import httpx
 import typer
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
@@ -32,9 +32,16 @@ app.add_typer(runs_app, name="runs")
 def configure(
     env_file: Annotated[Path | None, typer.Option(envvar="RUNPOD_ENV_FILE", exists=True, dir_okay=False)] = None,
 ) -> None:
-    """Load explicitly selected configuration without overriding the shell environment."""
+    """Load the selected dotenv file or discover local defaults without overriding the shell."""
     if env_file is not None:
         load_dotenv(env_file, override=False)
+        return
+    values: dict[str, str | None] = {}
+    for default_file in (Path(".env"), Path(".env.runpod")):
+        values.update(dotenv_values(default_file))
+    for key, value in values.items():
+        if value is not None:
+            os.environ.setdefault(key, value)
 
 
 def _display(value: object) -> str:

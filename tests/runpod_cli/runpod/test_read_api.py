@@ -1,5 +1,7 @@
 """Tests for Runpod API lifecycle, log and discovery operations."""
 
+from collections.abc import Iterator
+
 import httpx
 import pytest
 
@@ -71,3 +73,58 @@ def test_stream_logs_rejects_malformed_event() -> None:
         pytest.raises(SubmissionRuntimeError, match="log event"),
     ):
         list(RunpodReadAPI(client, "test-key").stream_logs("pod-1"))
+
+
+def test_stream_logs_treats_an_idle_read_timeout_as_a_reconnect_boundary() -> None:
+    """Return control to the watcher when Runpod has stopped sending SSE data."""
+
+    class IdleStream(httpx.SyncByteStream):
+        def __init__(self, request: httpx.Request) -> None:
+            self.request = request
+
+        def __iter__(self) -> Iterator[bytes]:
+            message = "no more log events"
+            raise httpx.ReadTimeout(message, request=self.request)
+
+    # GIVEN an SSE connection that becomes idle after the Pod has exited
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=IdleStream(request),
+        )
+
+    # WHEN the log watcher reads the stream
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        events = list(RunpodReadAPI(client, "test-key").stream_logs("pod-1"))
+
+    # THEN the idle interval ends cleanly so the caller can check completion and reconnect
+    assert events == []
+
+
+def test_stream_logs_stops_at_an_sse_event_boundary_when_requested() -> None:
+    """Finish the current log record before returning control to the watcher."""
+    checks = 0
+
+    def should_stop() -> bool:
+        nonlocal checks
+        checks += 1
+        return checks == 1
+
+    # GIVEN an SSE response with two complete log records
+    def respond(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(
+                b'id: event-1\ndata: {"source":"container","line":"last line"}\n\n'
+                b'id: event-2\ndata: {"source":"container","line":"not needed"}\n\n'
+            ),
+        )
+
+    # WHEN completion is requested at the first event boundary
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        events = list(RunpodReadAPI(client, "test-key").stream_logs("pod-1", should_stop=should_stop))
+
+    # THEN the final complete event is delivered and later records are skipped
+    assert [event["line"] for event in events] == ["last line"]

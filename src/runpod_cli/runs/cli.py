@@ -83,6 +83,7 @@ def _submit_and_watch(
         Console().print(f"Runpod console: [link={pod_url}]{pod_url}[/link]")
         if watch:
             try:
-                stream_pod_logs(client, api_key, pod_id)
+                result_key = f"{storage.run_prefix(run_id)}result.tar.gz"
+                stream_pod_logs(client, api_key, pod_id, is_complete=lambda: storage.exists(result_key))
             except KeyboardInterrupt:
                 typer.echo("Stopped watching locally; the Runpod Pod continues.")

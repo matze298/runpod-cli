@@ -15,7 +15,7 @@ runpod-cli runs download <run-id> --delete
 runpod-cli runs delete <run-id>
 ```
 
-`submit` returns after Runpod accepts the Pod. `--watch` streams live Pod logs; Ctrl+C closes the local SSE stream and leaves the workload running. A later `runs watch` reconnects by stored Pod ID. The final archive contains the same stdout and stderr logs.
+`submit` returns after Runpod accepts the Pod. `--watch` streams live container and system logs, reconnecting after idle periods and checking R2 for the result archive. It exits when that archive is stored. Ctrl+C closes the local SSE stream and leaves the workload running. A later `runs watch` resumes by stored Pod ID. The result archive contains the complete stdout and stderr logs.
 
 `download` streams the archive to a temporary file, validates its paths and run ID, and atomically extracts to a new `runpod-runs/<run-id>` directory. `--delete` removes the exact storage prefix only after successful validation and extraction. `runs delete` asks for confirmation and supports `--yes` for automation.
 

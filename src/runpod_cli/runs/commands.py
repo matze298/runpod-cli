@@ -72,7 +72,8 @@ def watch(run_id: str) -> None:
     try:
         pod_id = _require_pod_id(_read_request(storage, run_id))
         with httpx.Client(timeout=30.0) as client:
-            stream_pod_logs(client, api_key, pod_id)
+            result_key = f"{storage.run_prefix(run_id)}result.tar.gz"
+            stream_pod_logs(client, api_key, pod_id, is_complete=lambda: storage.exists(result_key))
     except KeyboardInterrupt:
         typer.echo("Stopped watching locally; the Runpod Pod continues.")
 
