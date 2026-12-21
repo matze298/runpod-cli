@@ -61,8 +61,8 @@ The project-root `runpod_bootstrap.sh` is the remote entrypoint for both submiss
 The attached hello-world bootstrap passes an explicit interpreter to uv: `UV_PYTHON` takes priority, then an existing `UV_PROJECT_ENVIRONMENT/bin/python`, then the interpreter selected by `--remote-python`. This lets uv use the container's Python 3.12.3 when the project's `requires-python` range allows it, instead of downloading the exact `.python-version` pin of 3.12.16. Projects with exact runtime requirements should pin the matching interpreter in their image or bootstrap.
 
 ```bash
-runpod-cli submit --project-dir /path/to/project --max-runtime 6h
-runpod-cli submit --project-dir /path/to/project --max-runtime 6h --watch
+runpod-cli submit --project-dir /path/to/project --max-runtime-minutes 360
+runpod-cli submit --project-dir /path/to/project --max-runtime-minutes 360 --watch
 runpod-cli runs list-stored
 runpod-cli runs status <run-id>
 runpod-cli runs download <run-id> --delete

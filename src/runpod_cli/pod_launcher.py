@@ -25,7 +25,8 @@ with tarfile.open(bundle_path, "r:gz") as bundle:
         if member.issym() or member.islnk() or not (member.isdir() or member.isfile()):
             raise ValueError("input bundle links and special files are not accepted")
     bundle.extractall(root)
-os.execv(sys.executable, [sys.executable, os.path.join(root, "pod_runner.py"), sys.argv[1], bundle_path])
+os.chdir(root)
+os.execv(sys.executable, [sys.executable, "-m", "runpod_cli.pod_runner", sys.argv[1], bundle_path])
 """
 
 

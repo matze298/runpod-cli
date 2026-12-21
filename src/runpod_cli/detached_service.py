@@ -17,7 +17,7 @@ import httpx
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 from runpod_cli.pod_launcher import build_pod_command
 from runpod_cli.read_api import RunpodReadAPI
-from runpod_cli.run_archive import package_detached_run_inputs
+from runpod_cli.run_archive import MAX_SINGLE_UPLOAD_BYTES, package_detached_run_inputs
 
 if TYPE_CHECKING:
     from runpod_cli.options import SubmissionOptions
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
 UPLOAD_GRACE_SECONDS = 1800
 MAX_PRESIGN_SECONDS = 604800
-MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
 
 
 # ruff: ignore[too-many-parameters] - map the documented Runpod create-Pod fields directly.
@@ -99,7 +98,7 @@ def submit_detached(
         SubmissionError: Runtime exceeds the presigned URL limit.
     """
     if max_runtime_seconds <= 0 or max_runtime_seconds + UPLOAD_GRACE_SECONDS > MAX_PRESIGN_SECONDS:
-        message = "--max-runtime must be positive and no longer than 6 days 23 hours."
+        message = "--max-runtime-minutes must be positive and no longer than 6 days 23 hours."
         raise SubmissionError(message)
     run_id = str(uuid.uuid4())
     prefix = storage.run_prefix(run_id)

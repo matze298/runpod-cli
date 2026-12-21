@@ -108,7 +108,7 @@ def _show_resources(  # ruff: ignore[too-many-parameters] - shared CLI options.
             )
     except SubmissionRuntimeError as error:
         typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
+        raise typer.Exit(1) from None
     if json_output:
         typer.echo(json.dumps(records, indent=2))
     else:

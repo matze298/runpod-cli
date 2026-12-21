@@ -19,35 +19,16 @@ from runpod_cli.source import build_source_archive
 from runpod_cli.storage import R2Storage, RunStorage
 
 
-def _runtime_seconds(value: str) -> int:
-    """Parse a positive Go-style duration suffix used for common CLI bounds.
-
-    Returns:
-        The parsed duration in seconds.
-
-    Raises:
-        BadParameter: The duration is malformed or nonpositive.
-    """
-    units = {"h": 3600, "m": 60, "s": 1}
-    try:
-        amount = int(value[:-1])
-        seconds = amount * units[value[-1]]
-    except (ValueError, KeyError, IndexError) as error:
-        message = "Use --max-runtime as a positive whole number of hours, minutes, or seconds (for example 6h)."
-        raise typer.BadParameter(message) from error
-    if seconds <= 0:
-        message = "--max-runtime must be positive."
-        raise typer.BadParameter(message)
-    return seconds
-
-
 # ruff: ignore[too-many-parameters, too-many-positional-parameters, boolean-positional-parameter-default] - CLI wrapper.
 def submit_command(
     context: typer.Context,
     project_dir: Annotated[Path, typer.Option(file_okay=False, help="Project directory to package.")] = Path(),
     image: Annotated[str | None, typer.Option(help="Digest-pinned container image.")] = None,
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID.")] = None,
-    max_runtime: Annotated[str, typer.Option(help="Maximum workload runtime, for example 6h.")] = "6h",
+    max_runtime_minutes: Annotated[
+        int,
+        typer.Option("--max-runtime-minutes", min=1, help="Maximum workload runtime in minutes."),
+    ] = 360,
     watch: Annotated[bool, typer.Option("--watch", help="Stream live Pod logs until completion or Ctrl+C.")] = False,
 ) -> None:
     """Submit a detached run and optionally watch its live Pod log stream.
@@ -70,7 +51,7 @@ def submit_command(
     if not is_digest_pinned(image_ref):
         message = "Runpod image must be pinned by an @sha256: digest."
         raise typer.BadParameter(message)
-    seconds = _runtime_seconds(max_runtime)
+    runtime_seconds = max_runtime_minutes * 60
     storage = R2Storage.from_environment(dict(env))
     try:
         _submit_and_watch(
@@ -80,7 +61,7 @@ def submit_command(
             api_key=api_key,
             image_ref=image_ref,
             gpu_type_id=gpu,
-            max_runtime_seconds=seconds,
+            max_runtime_seconds=runtime_seconds,
             watch=watch,
         )
     except KeyboardInterrupt:

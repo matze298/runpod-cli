@@ -18,12 +18,8 @@ from pathlib import Path
 from typing import IO, cast
 from urllib.parse import urlsplit
 
-if __package__:
-    from .run_artifacts import extract_archive_safely, write_result_archive
-else:
-    from run_artifacts import extract_archive_safely, write_result_archive  # ty: ignore[import-not-found] - shipped beside this standalone runner.
+from runpod_cli.run_archive import MAX_SINGLE_UPLOAD_BYTES, extract_archive_safely, write_result_archive
 
-MAX_RESULT_BYTES = 5 * 1024**3
 TERMINATION_GRACE_SECONDS = 30
 UPLOAD_TIMEOUT_SECONDS = 300
 SELECT_TIMEOUT_SECONDS = 1
@@ -168,8 +164,8 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
             "finished_at": dt.datetime.now(dt.UTC).isoformat(),
         }
         result = write_result_archive(root, output, manifest)
-        if result.stat().st_size > MAX_RESULT_BYTES:
-            msg = "result archive exceeds the 5 GiB single-upload limit"
+        if result.stat().st_size > MAX_SINGLE_UPLOAD_BYTES:
+            msg = "result archive exceeds R2's 4.995 GiB single-upload limit"
             raise RuntimeError(msg)
         put_file(str(config["result_url"]), result)
         return code

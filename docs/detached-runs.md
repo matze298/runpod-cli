@@ -5,8 +5,8 @@ See the [architecture](../README.md#detached-runs).
 ## Commands
 
 ```console
-runpod-cli submit --max-runtime 6h
-runpod-cli submit --max-runtime 6h --watch
+runpod-cli submit --max-runtime-minutes 360
+runpod-cli submit --max-runtime-minutes 360 --watch
 runpod-cli runs list-stored
 runpod-cli runs status <run-id>
 runpod-cli runs watch <run-id>
@@ -40,7 +40,7 @@ Configure an R2 lifecycle rule for the `runs/` prefix to expire objects after 30
 
 The provider independent `RunStorage` implements object operations; `R2Storage` supplies Cloudflare endpoint and credential configuration. A future backend can subclass `RunStorage` and provide its own configuration class method.
 
-The single `PutObject` path is limited to 5 GiB per input bundle or result archive. Larger results need multipart upload orchestration, such as scoped temporary credentials or presigned URLs for each part, plus abort and expiry handling. This is the current transfer limit, not a workload-size recommendation. [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
+The single `PutObject` path is limited to 5 GiB minus 5 MiB (4.995 GiB) per input bundle or result archive. That matches Cloudflare's documented single-request ceiling; the value is not an extra workload cap. Larger results need multipart upload orchestration, such as scoped temporary credentials or presigned URLs for each part, plus abort and expiry handling. [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
 
 ## Validation and remaining work
 
@@ -53,7 +53,7 @@ This check starts billable GPU compute. Use a disposable project and a private R
 From that project directory, submit and watch the short workload:
 
 ```console
-runpod-cli submit --project-dir . --max-runtime 15m --watch
+runpod-cli submit --project-dir . --max-runtime-minutes 15 --watch
 ```
 
 Copy the run ID from the `Submitted detached run <run-id>` line. Once the watcher exits, check `runpod-cli runs status <run-id>` reports `COMPLETE`, then download and delete the remote objects:
@@ -71,5 +71,5 @@ This smoke test has not yet been run. It must also cover a failing bootstrap and
 ## Remaining work
 
 - Run the real Runpod/R2 smoke test above, including failed bootstrap, workload timeout, remote shutdown, download, and deletion cases.
-- Add multipart transfers if inputs or results need to exceed 5 GiB.
+- Add multipart transfers if inputs or results need to exceed 4.995 GiB.
 - MLflow integration is not implemented. The server is localhost-only, so a Pod cannot report to it directly. A local post-download import command can be designed if project-generated MLflow files need replaying.
