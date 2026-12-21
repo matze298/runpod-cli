@@ -2,14 +2,13 @@
 
 Detached runs need the v2 lifecycle fields (`terminateOnExit` and `stopAt`) that
 the attached SSH submission does not use, so Pod creation stays on this API path.
-Shared source, image, GPU, and disk inputs come from ProjectSubmissionOptions.
+Shared source, image, GPU, and disk inputs come from SubmissionOptions.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -18,10 +17,10 @@ import httpx
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 from runpod_cli.pod_launcher import build_pod_command
 from runpod_cli.read_api import RunpodReadAPI
-from runpod_cli.run_archive import package_inputs
+from runpod_cli.run_archive import package_detached_run_inputs
 
 if TYPE_CHECKING:
-    from runpod_cli.options import ProjectSubmissionOptions
+    from runpod_cli.options import SubmissionOptions
     from runpod_cli.storage import RunStorage
 
 
@@ -30,20 +29,18 @@ MAX_PRESIGN_SECONDS = 604800
 MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
 
 
-@dataclass(frozen=True, slots=True)
-class DetachedPodRequest:
-    """Fields required to create a detached Pod."""
-
-    api_key: str
-    name: str
-    image: str
-    gpu_type: str
-    disk_gb: int
-    args: str
-    stop_at: datetime
-
-
-def create_detached_pod(client: httpx.Client, options: DetachedPodRequest) -> str:
+# ruff: ignore[too-many-parameters] - map the documented Runpod create-Pod fields directly.
+def create_detached_pod(
+    client: httpx.Client,
+    *,
+    api_key: str,
+    name: str,
+    image: str,
+    gpu_type: str,
+    disk_gb: int,
+    args: str,
+    stop_at: datetime,
+) -> str:
     """Create a Pod with native exit and deadline lifecycle controls.
 
     Returns:
@@ -53,38 +50,34 @@ def create_detached_pod(client: httpx.Client, options: DetachedPodRequest) -> st
         SubmissionRuntimeError: Runpod rejected the request or the Pod ID is ambiguous.
     """
     body = {
-        "name": options.name,
-        "image": options.image,
-        "gpu": {"id": options.gpu_type, "count": 1},
-        "disk": options.disk_gb,
-        "args": options.args,
+        "name": name,
+        "image": image,
+        "gpu": {"id": gpu_type, "count": 1},
+        "disk": disk_gb,
+        "args": args,
         "startSsh": False,
         "restarts": {"policy": "NEVER", "terminateOnExit": True},
-        "stopAt": options.stop_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "stopAt": stop_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
     }
     try:
         response = client.post(
             "https://api.runpod.io/v2/pods",
-            headers={"Authorization": f"Bearer {options.api_key}"},
+            headers={"Authorization": f"Bearer {api_key}"},
             json=body,
         )
         response.raise_for_status()
         payload: object = response.json()
     except (httpx.HTTPError, ValueError) as error:
         try:
-            matches = [
-                record
-                for record in RunpodReadAPI(client, options.api_key).list_pods()
-                if record.get("name") == options.name
-            ]
+            matches = [record for record in RunpodReadAPI(client, api_key).list_pods() if record.get("name") == name]
         except SubmissionRuntimeError:
             matches = []
         if len(matches) == 1:
             return str(matches[0]["id"])
-        message = f"Could not confirm detached Pod {options.name}; inspect Runpod by this exact name before retrying."
+        message = f"Could not confirm detached Pod {name}; inspect Runpod by this exact name before retrying."
         raise SubmissionRuntimeError(message) from error
     if not isinstance(payload, dict) or not isinstance(payload.get("id"), str):
-        message = f"Runpod created Pod {options.name} without returning its ID; inspect Runpod before retrying."
+        message = f"Runpod created Pod {name} without returning its ID; inspect Runpod before retrying."
         raise SubmissionRuntimeError(message)
     return str(payload["id"])
 
@@ -92,7 +85,7 @@ def create_detached_pod(client: httpx.Client, options: DetachedPodRequest) -> st
 def submit_detached(
     storage: RunStorage,
     api_client: httpx.Client,
-    options: ProjectSubmissionOptions,
+    options: SubmissionOptions,
     *,
     api_key: str,
     max_runtime_seconds: int,
@@ -122,7 +115,7 @@ def submit_detached(
         "image": options.image_ref,
         "gpu_type": options.gpu_type_id,
     }
-    input_bundle = package_inputs(options.source_archive_path, options.bootstrap_script_path)
+    input_bundle = package_detached_run_inputs(options.source_archive_path, options.bootstrap_script_path)
     if len(input_bundle) > MAX_SINGLE_UPLOAD_BYTES:
         message = "Input bundle exceeds R2's 4.995 GiB single-upload limit."
         raise SubmissionError(message)
@@ -140,15 +133,13 @@ def submit_detached(
     now = datetime.now(UTC)
     pod_id = create_detached_pod(
         api_client,
-        DetachedPodRequest(
-            api_key=api_key,
-            name=pod_name,
-            image=options.image_ref,
-            gpu_type=options.gpu_type_id,
-            disk_gb=options.container_disk_gb,
-            args=build_pod_command(config),
-            stop_at=now + timedelta(seconds=lifetime),
-        ),
+        api_key=api_key,
+        name=pod_name,
+        image=options.image_ref,
+        gpu_type=options.gpu_type_id,
+        disk_gb=options.container_disk_gb,
+        args=build_pod_command(config),
+        stop_at=now + timedelta(seconds=lifetime),
     )
     record["pod_id"] = pod_id
     record["created_at"] = now.isoformat()

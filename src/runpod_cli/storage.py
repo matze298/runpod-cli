@@ -16,39 +16,12 @@ RUN_PREFIX = "runs/"
 
 
 class RunStorage:
-    """Store and retrieve each run under its exact R2 prefix."""
+    """Store and retrieve run objects through an S3-compatible client."""
 
     def __init__(self, client: object, bucket: str) -> None:
         """Use a boto3-compatible S3 client."""
         self.client = cast("Any", client)
         self.bucket = bucket
-
-    @classmethod
-    def from_environment(cls, environment: dict[str, str] | None = None) -> RunStorage:
-        """Configure an R2 client from the documented environment variables.
-
-        Returns:
-            A connected S3-compatible client wrapper.
-
-        Raises:
-            SubmissionError: Required R2 settings are missing.
-        """
-        env = os.environ if environment is None else environment
-        account_id = env.get("R2_ACCOUNT_ID", "").strip()
-        access_key = env.get("R2_ACCESS_KEY_ID", "").strip()
-        secret_key = env.get("R2_SECRET_ACCESS_KEY", "").strip()
-        bucket = env.get("R2_BUCKET", "").strip()
-        if not all((account_id, access_key, secret_key, bucket)):
-            message = "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET."
-            raise SubmissionError(message)
-        client = boto3.client(
-            "s3",
-            endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name="auto",
-        )
-        return cls(client, bucket)
 
     def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
         """Write one object beneath the controlled run prefix.
@@ -234,3 +207,34 @@ class RunStorage:
         if not key.startswith(RUN_PREFIX) or ".." in key.split("/"):
             message = "Object key must remain beneath the runs/ prefix."
             raise SubmissionError(message)
+
+
+class R2Storage(RunStorage):
+    """Configure common run storage operations for Cloudflare R2."""
+
+    @classmethod
+    def from_environment(cls, environment: dict[str, str] | None = None) -> R2Storage:
+        """Build a Cloudflare R2 client from the documented environment variables.
+
+        Returns:
+            A configured R2 object store.
+
+        Raises:
+            SubmissionError: Required R2 settings are missing.
+        """
+        env = os.environ if environment is None else environment
+        account_id = env.get("R2_ACCOUNT_ID", "").strip()
+        access_key = env.get("R2_ACCESS_KEY_ID", "").strip()
+        secret_key = env.get("R2_SECRET_ACCESS_KEY", "").strip()
+        bucket = env.get("R2_BUCKET", "").strip()
+        if not all((account_id, access_key, secret_key, bucket)):
+            message = "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET."
+            raise SubmissionError(message)
+        client = boto3.client(
+            "s3",
+            endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name="auto",
+        )
+        return cls(client, bucket)

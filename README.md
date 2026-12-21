@@ -63,7 +63,7 @@ The attached hello-world bootstrap passes an explicit interpreter to uv: `UV_PYT
 ```bash
 runpod-cli submit --project-dir /path/to/project --max-runtime 6h
 runpod-cli submit --project-dir /path/to/project --max-runtime 6h --watch
-runpod-cli runs list
+runpod-cli runs list-stored
 runpod-cli runs status <run-id>
 runpod-cli runs download <run-id> --delete
 runpod-cli runs delete <run-id>

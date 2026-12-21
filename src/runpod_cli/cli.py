@@ -17,7 +17,7 @@ from rich.text import Text
 from runpod_cli.catalog import Cloud, ResourceKind, RunpodCatalog
 from runpod_cli.detached import submit_command as detached_submit_command
 from runpod_cli.diagnostics import check_configuration
-from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 from runpod_cli.read_api import RunpodReadAPI
 from runpod_cli.run_commands import app as runs_app
 from runpod_cli.submission import submit_command
@@ -197,13 +197,21 @@ def doctor(
 
 
 def main() -> None:
-    """Run the unified Runpod application."""
+    """Run the unified Runpod application.
+
+    Raises:
+        Exit: A submission or storage operation failed.
+    """
     logging.basicConfig(
         level=logging.INFO,
         format="%(message)s",
         handlers=[RichHandler(markup=True, show_level=False, show_path=False, show_time=False)],
     )
-    app()
+    try:
+        app()
+    except (SubmissionError, SubmissionRuntimeError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
 
 
 if __name__ == "__main__":
