@@ -84,18 +84,38 @@ Set `stopAt` during creation as a deadline fallback for hangs, with time reserve
 
 MLflow import is not included yet. A follow-up local `mlflow import <run-dir>` can replay flat metrics and parameters into localhost MLflow without giving the Pod access to the local tracking server. See the [implementation notes](docs/detached-runs.md) for current limits and remaining verification.
 
-## Manual integration check
+## Verify with hello-world
 
-To submit a small real workload and verify that output is downloaded, configure the CLI as described above, then run:
+This check creates a real GPU Pod and uses R2, so it can incur compute and storage charges.
 
-```bash
-bash scripts/hello_world.sh
-```
+1. Copy the example settings and fill in the Runpod API key and R2 credentials. The example already selects a digest-pinned image and GPU type.
 
-The script uses `RUNPOD_ENV_FILE` when set, or loads `.env.runpod` from this repository if that file exists. It defaults to a digest-pinned public Runpod base image and an NVIDIA RTX A4000; `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` in the dotenv file or shell can override those defaults.
-The script submits with live log watching, downloads the verified result archive, deletes the remote run objects, and prints `hello-world.txt`. Configure the R2 variables along with the Runpod settings before running it. The Pod terminates after upload; configure the documented lifecycle rule to clean up forgotten result objects.
+   ```bash
+   cp .env.runpod.example .env.runpod
+   chmod 600 .env.runpod
+   $EDITOR .env.runpod
+   ```
 
-This is also the hands-on integration check for automatic bootstrap discovery, source upload, remote execution, output download, and Pod cleanup. Downstream repositories can provide their own `.runpodignore` and `runpod_bootstrap.sh` without changing the CLI.
+   The API key needs `pods:read`, `pods:write`, and `catalog:read`. Use a private R2 bucket and configure its `runs/` lifecycle rule as described above.
+
+2. Load the settings and check local configuration and read-only API access:
+
+   ```bash
+   export RUNPOD_ENV_FILE="$PWD/.env.runpod"
+   uv run runpod-cli doctor --project-dir "$PWD"
+   ```
+
+   Resolve any failed checks before submitting. `doctor` does not create a Pod or verify R2 by uploading an object.
+
+3. Submit the repository's hello-world workload, watch its live logs, download the verified result, and delete the stored run:
+
+   ```bash
+   bash scripts/hello_world.sh
+   ```
+
+4. Confirm the output includes `Hello from Runpod!` and the downloaded marker path ends in `outputs/hello-world.txt`. Check the printed Pod ID in the Runpod console and confirm that Pod is terminated. The script uses `runs download --delete`, so the run's R2 objects are removed after the download succeeds.
+
+This checks source packaging, bootstrap discovery, Pod creation and shutdown, live log streaming, result upload/download, and remote deletion. Downstream projects can use their own `.runpodignore` and `runpod_bootstrap.sh`.
 
 ## Resource discovery
 

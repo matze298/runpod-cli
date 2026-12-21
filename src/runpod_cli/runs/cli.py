@@ -10,11 +10,11 @@ import httpx
 import typer
 from rich.console import Console
 
-from runpod_cli.detached.logs import stream_pod_logs
-from runpod_cli.detached.service import submit_detached
 from runpod_cli.errors import SubmissionInputError
 from runpod_cli.runpod.auth import resolve_api_key
 from runpod_cli.runpod.config import resolve_submission_values
+from runpod_cli.runs.logs import stream_pod_logs
+from runpod_cli.runs.service import submit_run
 from runpod_cli.storage.r2 import R2Storage
 from runpod_cli.submission import prepare_submission
 
@@ -71,7 +71,7 @@ def _submit_and_watch(
 ) -> None:
     """Create the source bundle, submit the run, and optionally stream logs."""
     with httpx.Client(timeout=30.0) as client:
-        run_id, pod_id = submit_detached(
+        run_id, pod_id = submit_run(
             storage,
             client,
             options,

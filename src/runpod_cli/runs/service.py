@@ -10,11 +10,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from runpod_cli.detached.pod_launcher import build_pod_command
 from runpod_cli.errors import SubmissionError
 from runpod_cli.runpod.config import validate_compute, validate_container_disk
-from runpod_cli.runpod.pods import create_detached_pod
-from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, package_detached_run_inputs
+from runpod_cli.runpod.pods import create_run_pod
+from runpod_cli.runs.pod_launcher import build_pod_command
+from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, package_run_inputs
 from runpod_cli.submission import validate_project_artifacts
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ UPLOAD_GRACE_SECONDS = 1800
 MAX_PRESIGN_SECONDS = 604800
 
 
-def submit_detached(
+def submit_run(
     storage: RunStorage,
     api_client: httpx.Client,
     options: SubmissionOptions,
@@ -64,7 +64,7 @@ def submit_detached(
         "image": options.image_ref,
         "gpu_type": options.gpu_type_id,
     }
-    input_bundle = package_detached_run_inputs(options.source_archive_path, options.bootstrap_script_path)
+    input_bundle = package_run_inputs(options.source_archive_path, options.bootstrap_script_path)
     if len(input_bundle) > MAX_SINGLE_UPLOAD_BYTES:
         message = "Input bundle exceeds R2's 4.995 GiB single-upload limit."
         raise SubmissionError(message)
@@ -80,7 +80,7 @@ def submit_detached(
     }
     pod_name = f"runpod-cli-{run_id}"
     now = datetime.now(UTC)
-    pod_id = create_detached_pod(
+    pod_id = create_run_pod(
         api_client,
         api_key=api_key,
         name=pod_name,

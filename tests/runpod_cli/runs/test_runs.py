@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from runpod_cli.detached.pod_launcher import POD_BOOTSTRAP
-from runpod_cli.detached.pod_runner import run_bootstrap
+from runpod_cli.runs.pod_launcher import POD_BOOTSTRAP
+from runpod_cli.runs.pod_runner import run_bootstrap
 from runpod_cli.storage.archive import (
     extract_result_archive,
-    package_detached_run_inputs,
+    package_run_inputs,
     write_result_archive,
 )
 
@@ -45,13 +45,13 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
     bootstrap.write_text("exit 0\n")
 
     # WHEN inputs are packaged for the Pod
-    bundle = package_detached_run_inputs(source, bootstrap)
+    bundle = package_run_inputs(source, bootstrap)
 
     # THEN the packaged CLI modules are valid and import as a package
     package_root = tmp_path / "pod-root"
     package_root.mkdir()
     with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as archive:
-        for name in ("runpod_cli/detached/pod_runner.py", "runpod_cli/storage/archive.py"):
+        for name in ("runpod_cli/runs/pod_runner.py", "runpod_cli/storage/archive.py"):
             source_file = archive.extractfile(name)
             assert source_file is not None
             module_path = package_root / name
@@ -60,10 +60,10 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
             module_path.write_bytes(code)
             compile(code, name, "exec")
         (package_root / "runpod_cli/__init__.py").touch()
-        (package_root / "runpod_cli/detached/__init__.py").touch()
+        (package_root / "runpod_cli/runs/__init__.py").touch()
         (package_root / "runpod_cli/storage/__init__.py").touch()
     compile(POD_BOOTSTRAP, "pod_bootstrap.py", "exec")
-    subprocess.run([sys.executable, "-c", "import runpod_cli.detached.pod_runner"], cwd=package_root, check=True)
+    subprocess.run([sys.executable, "-c", "import runpod_cli.runs.pod_runner"], cwd=package_root, check=True)
 
 
 def test_result_archive_keeps_run_metadata_and_outputs(tmp_path: Path) -> None:

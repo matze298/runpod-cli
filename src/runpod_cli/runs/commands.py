@@ -12,9 +12,9 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from runpod_cli.detached.logs import stream_pod_logs
 from runpod_cli.errors import SubmissionRuntimeError
 from runpod_cli.runpod.read_api import RunpodReadAPI
+from runpod_cli.runs.logs import stream_pod_logs
 from runpod_cli.storage.archive import download_run_result_from_storage
 from runpod_cli.storage.r2 import R2Storage
 

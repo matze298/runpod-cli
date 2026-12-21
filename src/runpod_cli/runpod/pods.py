@@ -12,7 +12,7 @@ from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
 # ruff: ignore[too-many-parameters] - map the documented Runpod create-Pod fields directly.
-def create_detached_pod(
+def create_run_pod(
     client: httpx.Client,
     *,
     api_key: str,
@@ -56,7 +56,7 @@ def create_detached_pod(
             matches = []
         if len(matches) == 1:
             return str(matches[0]["id"])
-        message = f"Could not confirm detached Pod {name}; inspect Runpod by this exact name before retrying."
+        message = f"Could not confirm Pod {name}; inspect Runpod by this exact name before retrying."
         raise SubmissionRuntimeError(message) from error
     if not isinstance(payload, dict) or not isinstance(payload.get("id"), str):
         message = f"Runpod created Pod {name} without returning its ID; inspect Runpod before retrying."

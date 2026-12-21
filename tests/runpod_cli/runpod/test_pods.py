@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 
 import httpx
 
-from runpod_cli.runpod.pods import create_detached_pod
+from runpod_cli.runpod.pods import create_run_pod
 
 
-def test_detached_pod_uses_native_lifecycle_controls() -> None:
+def test_run_pod_uses_native_lifecycle_controls() -> None:
     """Create a one-shot Pod with a hard stop deadline."""
     # GIVEN a Runpod create API fixture
     requests: list[httpx.Request] = []
@@ -17,9 +17,9 @@ def test_detached_pod_uses_native_lifecycle_controls() -> None:
         requests.append(request)
         return httpx.Response(200, json={"id": "pod-1"})
 
-    # WHEN a detached Pod is created
+    # WHEN a one-shot workload Pod is created
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        pod_id = create_detached_pod(
+        pod_id = create_run_pod(
             client,
             api_key="key",
             name="runpod-cli-run",
@@ -55,7 +55,7 @@ def test_ambiguous_pod_create_reconciles_by_unique_name() -> None:
 
     # WHEN submission reconciles by the unique generated name
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        pod_id = create_detached_pod(
+        pod_id = create_run_pod(
             client,
             api_key="key",
             name="runpod-cli-run",

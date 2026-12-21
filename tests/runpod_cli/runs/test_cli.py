@@ -8,8 +8,8 @@ from typer.testing import CliRunner
 
 from runpod_cli import submission as common_submission
 from runpod_cli.cli import app
-from runpod_cli.detached import cli as detached_cli
 from runpod_cli.options import SubmissionOptions
+from runpod_cli.runs import cli as runs_cli
 
 
 def test_submit_prepares_shared_options_and_dispatches_detached_run(
@@ -29,7 +29,7 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     }
     storage = object()
     monkeypatch.setattr(
-        detached_cli.R2Storage,
+        runs_cli.R2Storage,
         "from_environment",
         classmethod(lambda _cls, _environment=None: storage),
     )
@@ -41,7 +41,7 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     monkeypatch.setattr(common_submission, "build_source_archive", build_archive)
     submitted: list[tuple[object, SubmissionOptions, str, int]] = []
 
-    def submit_detached(
+    def submit_run(
         supplied_storage: object,
         client: httpx.Client,
         options: SubmissionOptions,
@@ -53,7 +53,7 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
         submitted.append((supplied_storage, options, api_key, max_runtime_seconds))
         return "run-1", "pod-1"
 
-    monkeypatch.setattr(detached_cli, "submit_detached", submit_detached)
+    monkeypatch.setattr(runs_cli, "submit_run", submit_run)
 
     # WHEN a detached run is submitted with overrides
     result = CliRunner().invoke(

@@ -14,17 +14,17 @@ from rich.logging import RichHandler
 from rich.table import Table
 from rich.text import Text
 
-from runpod_cli.detached.cli import submit_command as detached_submit_command
-from runpod_cli.detached.commands import app as runs_app
 from runpod_cli.diagnostics import check_configuration
 from runpod_cli.runpod.catalog import Cloud, ResourceKind, RunpodCatalog
 from runpod_cli.runpod.read_api import RunpodReadAPI
+from runpod_cli.runs.cli import submit_command
+from runpod_cli.runs.commands import app as runs_app
 
 app = typer.Typer(help="Discover resources and submit workloads to Runpod.", pretty_exceptions_show_locals=False)
 app.command(
     "submit",
     help="Launch a detached run that stores its results in R2; optionally add --watch for live logs.",
-)(detached_submit_command)
+)(submit_command)
 app.add_typer(runs_app, name="runs")
 
 
