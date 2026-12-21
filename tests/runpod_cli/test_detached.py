@@ -10,8 +10,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from runpod_cli.detached import PodCreateOptions, create_detached_pod, extract_verified_result
+from runpod_cli.detached_service import DetachedPodRequest, create_detached_pod
 from runpod_cli.errors import SubmissionError
+from runpod_cli.pod_launcher import POD_BOOTSTRAP
+from runpod_cli.pod_runner import run_bootstrap, write_result
+from runpod_cli.run_archive import extract_verified_result, package_inputs
 
 
 def _result_archive(run_id: str, *, files: dict[str, bytes] | None = None) -> bytes:
@@ -43,6 +46,63 @@ def _result_archive(run_id: str, *, files: dict[str, bytes] | None = None) -> by
     return result.getvalue()
 
 
+def test_input_bundle_includes_standalone_pod_runner(tmp_path: Path) -> None:
+    """Ship the runner as a file in the bundle and check its Python syntax."""
+    source = tmp_path / "project.tar.gz"
+    bootstrap = tmp_path / "bootstrap.sh"
+    source.touch()
+    bootstrap.write_text("exit 0\n")
+
+    bundle = package_inputs(source, bootstrap)
+
+    with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as archive:
+        runner = archive.extractfile("pod_runner.py")
+        assert runner is not None
+        compile(runner.read(), "pod_runner.py", "exec")
+    compile(POD_BOOTSTRAP, "pod_bootstrap.py", "exec")
+
+
+def test_result_manifest_paths_match_result_archive(tmp_path: Path) -> None:
+    """Manifest paths for output files match their archived paths."""
+    root = tmp_path / "runner"
+    output = tmp_path / "runpod-outputs"
+    root.mkdir()
+    output.mkdir()
+    (root / "stdout.log").write_bytes(b"hello\n")
+    (root / "stderr.log").write_bytes(b"")
+    (output / "model.bin").write_bytes(b"weights")
+
+    result = write_result(root, output, {"run_id": "run-1"}, 0, timed_out=False)
+
+    with tarfile.open(result, "r:gz") as archive:
+        manifest_file = archive.extractfile("manifest.json")
+        assert manifest_file is not None
+        manifest = json.loads(manifest_file.read())
+    assert set(manifest["files"]) == {"stdout.log", "stderr.log", "outputs/model.bin"}
+
+
+def test_pod_runner_captures_logs_and_enforces_workload_deadline(tmp_path: Path) -> None:
+    """Capture bootstrap output and terminate a workload when its time expires."""
+    project = tmp_path / "project"
+    project.mkdir()
+    bootstrap = tmp_path / "bootstrap.sh"
+    stdout_path, stderr_path = tmp_path / "stdout.log", tmp_path / "stderr.log"
+    bootstrap.write_text('echo "from stdout"; echo "from stderr" >&2\n')
+
+    exit_code, timed_out = run_bootstrap(project, bootstrap, stdout_path, stderr_path, 5)
+
+    assert exit_code == 0
+    assert not timed_out
+    assert stdout_path.read_text() == "from stdout\n"
+    assert stderr_path.read_text() == "from stderr\n"
+
+    bootstrap.write_text("sleep 10\n")
+    exit_code, timed_out = run_bootstrap(project, bootstrap, stdout_path, stderr_path, 1)
+
+    assert timed_out
+    assert exit_code != 0
+
+
 def test_detached_pod_request_includes_both_lifecycle_controls() -> None:
     """Create a one-shot Pod with a hard stop deadline."""
     requests: list[httpx.Request] = []
@@ -54,7 +114,7 @@ def test_detached_pod_request_includes_both_lifecycle_controls() -> None:
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         pod_id = create_detached_pod(
             client,
-            PodCreateOptions(
+            DetachedPodRequest(
                 api_key="key",
                 name="runpod-cli-run",
                 image="image@sha256:" + "a" * 64,
@@ -88,7 +148,7 @@ def test_ambiguous_create_is_reconciled_by_exact_unique_name() -> None:
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         pod_id = create_detached_pod(
             client,
-            PodCreateOptions(
+            DetachedPodRequest(
                 api_key="key",
                 name="runpod-cli-run",
                 image="image@sha256:" + "a" * 64,

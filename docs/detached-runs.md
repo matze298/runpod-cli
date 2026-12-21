@@ -32,7 +32,13 @@ runpod-cli runs delete <run-id>
 
 Set `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell or selected dotenv file. The Pod image must be digest pinned, include Python, POSIX `sh`, and support overriding the container command with `args`.
 
-The R2 bucket must be private. Configure an R2 lifecycle rule for the `runs/` prefix to expire objects after 30 days. Explicit download-and-delete removes objects sooner. R2 lifecycle deletion is asynchronous and may take up to 24 hours after expiry. Storage and requests have free allowances and R2 has no egress charge; actual charges depend on account usage and [current R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+### Cloudflare R2 setup
+
+V1 uses Cloudflare R2 directly through its S3-compatible API; there is no runtime backend selector or plug-in interface yet. Create a private bucket, then create an R2 S3 API token with **Object Read & Write** scoped to that bucket. The CLI needs object read/write/list for request records, presigned input/result URLs, run listing, and deletion. Set the token's Access Key ID and Secret Access Key as `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`; set the Cloudflare account ID as `R2_ACCOUNT_ID` and the bucket name as `R2_BUCKET`. `RunStorage.from_environment()` builds `https://<account-id>.r2.cloudflarestorage.com` with the S3 region set to `auto`.
+
+Configure an R2 lifecycle rule for the `runs/` prefix to expire objects after 30 days. Explicit download-and-delete removes objects sooner. R2 lifecycle deletion is asynchronous and may take up to 24 hours after expiry. Storage and requests have free allowances and R2 has no egress charge; actual charges depend on account usage and [current R2 pricing](https://developers.cloudflare.com/r2/pricing/). Cloudflare's [S3 API setup](https://developers.cloudflare.com/r2/get-started/s3/) documents the token and endpoint steps.
+
+To use another S3-compatible provider today, `RunStorage.from_environment()` must be changed to that provider's endpoint and credential settings. It must support presigned `GetObject`/`PutObject`, object listing, and bulk deletion. A configurable adapter interface is a follow-up if multiple backends become a real requirement.
 
 The 4.995 GiB threshold is the provider's single-request ceiling: Cloudflare lists the maximum as 5 GiB minus 5 MiB. V1 gives the Pod one presigned `PutObject` URL, so R2 cannot accept a larger result through that URL. This is a deliberate single-request implementation limit, not a workload-size recommendation. Supporting larger results needs multipart upload orchestration, such as scoped temporary credentials or presigned URLs for each part, plus abort/expiry handling. [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
 
@@ -42,7 +48,7 @@ The local CLI suite covers create payloads, ambiguous create reconciliation by e
 
 ### Detached Runpod and R2 smoke test
 
-This check starts billable GPU compute. Use a disposable project and a private R2 bucket with the `runs/` 30 day lifecycle rule configured. Set the required environment variables above, and ensure the selected image is digest pinned and supports the CLI's command override. Make the project's `runpod_bootstrap.sh` write a small known file under `$RUNPOD_OUTPUT_DIR` (for example `smoke-test.txt` containing `detached-run-ok`).
+This check starts billable GPU compute. Use a disposable project and a private R2 bucket with the `runs/` 30 day lifecycle rule configured. Set the required environment variables above, and ensure the selected image is digest pinned and supports the CLI's command override. Make the project's `runpod_bootstrap.sh` write a small known file to `/runpod-outputs/smoke-test.txt` containing `detached-run-ok`.
 
 From that project directory, submit and watch the short workload:
 

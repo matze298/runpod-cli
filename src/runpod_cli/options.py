@@ -10,19 +10,25 @@ DEFAULT_REMOTE_WORKDIR = PurePosixPath("/runpod-cli-project")
 
 
 @dataclass(frozen=True, slots=True)
-class SubmissionOptions:
-    """Immutable configuration for one remote bootstrap run."""
+class ProjectSubmissionOptions:
+    """Inputs shared by attached and detached project submissions."""
 
     project_dir: Path
     source_archive_path: Path
     bootstrap_script_path: Path
     image_ref: str
-    template_id: str | None
     gpu_type_id: str
+    container_disk_gb: int
+
+
+@dataclass(frozen=True, slots=True)
+class SubmissionOptions(ProjectSubmissionOptions):
+    """Immutable configuration for one attached SSH bootstrap run."""
+
+    template_id: str | None
     output_dir: Path
     remote_output_dir: PurePosixPath
     remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR
     remote_workdir: PurePosixPath = DEFAULT_REMOTE_WORKDIR
-    container_disk_gb: int = 50
     startup_timeout_seconds: float | None = None
     poll_interval_seconds: float = 2

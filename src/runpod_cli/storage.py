@@ -3,46 +3,14 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import boto3
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
     from pathlib import Path
-
-
-class _S3Body(Protocol):
-    """Methods used from boto3's streamed response body."""
-
-    def read(self) -> bytes: ...
-
-    def iter_chunks(self, *, chunk_size: int) -> Iterable[bytes]: ...
-
-
-class _S3Paginator(Protocol):
-    """The paginated S3 listing interface used by this module."""
-
-    def paginate(self, **kwargs: object) -> Iterable[dict[str, object]]: ...
-
-
-class _S3Client(Protocol):
-    """Small subset of the boto3 S3 client used for detached runs."""
-
-    def put_object(self, **kwargs: object) -> object: ...
-
-    def get_object(self, **kwargs: object) -> dict[str, object]: ...
-
-    def head_object(self, **kwargs: object) -> object: ...
-
-    def generate_presigned_url(self, operation: str, **kwargs: object) -> str: ...
-
-    def get_paginator(self, operation: str) -> _S3Paginator: ...
-
-    def delete_objects(self, **kwargs: object) -> dict[str, object]: ...
-
 
 RUN_PREFIX = "runs/"
 
@@ -52,7 +20,7 @@ class RunStorage:
 
     def __init__(self, client: object, bucket: str) -> None:
         """Use a boto3-compatible S3 client."""
-        self.client = cast("_S3Client", client)
+        self.client = cast("Any", client)
         self.bucket = bucket
 
     @classmethod
@@ -107,7 +75,7 @@ class RunStorage:
         self._validate_key(key)
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
-            data = cast("_S3Body", response["Body"]).read()
+            data = response["Body"].read()
         except Exception as error:
             message = f"Could not read run object {key}."
             raise SubmissionRuntimeError(message) from error
@@ -126,7 +94,7 @@ class RunStorage:
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
             with destination.open("wb") as stream:
-                for chunk in cast("_S3Body", response["Body"]).iter_chunks(chunk_size=1024 * 1024):
+                for chunk in response["Body"].iter_chunks(chunk_size=1024 * 1024):
                     if chunk:
                         stream.write(chunk)
         except Exception as error:
