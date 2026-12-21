@@ -2,41 +2,29 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from runpod_cli.errors import SubmissionInputError
 from runpod_cli.images import is_digest_pinned
-from runpod_cli.runpod.auth import resolve_api_key
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-@dataclass(frozen=True, slots=True)
-class RunpodSubmissionConfig:
-    """Required Runpod settings shared by attached and detached submissions."""
-
-    api_key: str
-    image_ref: str
-    gpu_type_id: str
-
-
-def resolve_submission_config(
+def resolve_submission_values(
     environment: Mapping[str, str],
     *,
     image: str | None = None,
     gpu_type: str | None = None,
-) -> RunpodSubmissionConfig:
-    """Resolve and validate common Runpod environment and CLI values.
+) -> tuple[str, str]:
+    """Resolve and validate common image and GPU values.
 
     Returns:
-        The validated Runpod API key, image reference, and GPU ID.
+        The validated image reference and GPU ID.
 
     Raises:
-        SubmissionInputError: A credential, image, or GPU setting is invalid.
+        SubmissionInputError: The image or GPU setting is invalid.
     """
-    api_key = resolve_api_key(environment)
     image_ref = (image or environment.get("RUNPOD_IMAGE", "")).strip()
     gpu_type_id = (gpu_type or environment.get("RUNPOD_GPU_TYPE", "")).strip()
     if not image_ref:
@@ -46,7 +34,7 @@ def resolve_submission_config(
         message = "Set RUNPOD_GPU_TYPE or pass --gpu-type."
         raise SubmissionInputError(message)
     validate_compute(image_ref, gpu_type_id)
-    return RunpodSubmissionConfig(api_key, image_ref, gpu_type_id)
+    return image_ref, gpu_type_id
 
 
 def validate_compute(image_ref: str, gpu_type_id: str) -> None:

@@ -13,12 +13,13 @@ from rich.console import Console
 from runpod_cli.detached.logs import stream_pod_logs
 from runpod_cli.detached.service import submit_detached
 from runpod_cli.errors import SubmissionInputError
-from runpod_cli.options import SubmissionOptions
-from runpod_cli.runpod.config import resolve_submission_config
+from runpod_cli.runpod.auth import resolve_api_key
+from runpod_cli.runpod.config import resolve_submission_values
 from runpod_cli.storage.r2 import R2Storage
-from runpod_cli.submission import PreparedProject, prepare_project
+from runpod_cli.submission import prepare_submission
 
 if TYPE_CHECKING:
+    from runpod_cli.options import SubmissionOptions
     from runpod_cli.storage.backend import RunStorage
 
 
@@ -41,19 +42,18 @@ def submit_command(
     """
     env = os.environ if not isinstance(context.obj, dict) else context.obj
     try:
-        runpod_config = resolve_submission_config(env, image=image, gpu_type=gpu_type)
+        api_key = resolve_api_key(env)
+        image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
     except SubmissionInputError as error:
         raise typer.BadParameter(str(error)) from error
     runtime_seconds = max_runtime_minutes * 60
     storage = R2Storage.from_environment(dict(env))
     try:
-        with prepare_project(project_dir) as project:
+        with prepare_submission(project_dir, image_ref, gpu_type_id) as options:
             _submit_and_watch(
                 storage,
-                project,
-                api_key=runpod_config.api_key,
-                image_ref=runpod_config.image_ref,
-                gpu_type_id=runpod_config.gpu_type_id,
+                options,
+                api_key=api_key,
                 max_runtime_seconds=runtime_seconds,
                 watch=watch,
             )
@@ -61,14 +61,11 @@ def submit_command(
         raise typer.BadParameter(str(error)) from error
 
 
-# ruff: ignore[too-many-parameters] - command-specific context.
 def _submit_and_watch(
     storage: RunStorage,
-    project: PreparedProject,
+    options: SubmissionOptions,
     *,
     api_key: str,
-    image_ref: str,
-    gpu_type_id: str,
     max_runtime_seconds: int,
     watch: bool,
 ) -> None:
@@ -77,13 +74,7 @@ def _submit_and_watch(
         run_id, pod_id = submit_detached(
             storage,
             client,
-            SubmissionOptions(
-                project_dir=project.project_dir,
-                source_archive_path=project.source_archive_path,
-                bootstrap_script_path=project.bootstrap_script_path,
-                image_ref=image_ref,
-                gpu_type_id=gpu_type_id,
-            ),
+            options,
             api_key=api_key,
             max_runtime_seconds=max_runtime_seconds,
         )

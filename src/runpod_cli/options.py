@@ -12,7 +12,7 @@ DEFAULT_REMOTE_OUTPUT_DIR = PurePosixPath("/runpod-outputs")
 
 @dataclass(frozen=True, slots=True)
 class SubmissionOptions:
-    """Common project inputs and attached-run settings for one Pod submission."""
+    """Common options for both modes, with attached-only fields defaulted for detached runs."""
 
     project_dir: Path
     source_archive_path: Path

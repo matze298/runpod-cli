@@ -9,10 +9,11 @@ import typer
 from runpod_cli.attached.runner import submit
 from runpod_cli.attached.ssh import RunpodSSHTransport
 from runpod_cli.errors import SubmissionInputError
-from runpod_cli.options import DEFAULT_REMOTE_WORKDIR, SubmissionOptions
-from runpod_cli.runpod.config import resolve_submission_config
+from runpod_cli.options import DEFAULT_REMOTE_WORKDIR
+from runpod_cli.runpod.auth import resolve_api_key
+from runpod_cli.runpod.config import resolve_submission_values
 from runpod_cli.runpod.sdk import RunpodSDKManager
-from runpod_cli.submission import prepare_project
+from runpod_cli.submission import prepare_submission
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -79,7 +80,8 @@ def submit_command(  # ruff: ignore[too-many-parameters, too-many-positional-par
         raise typer.BadParameter(message)
 
     try:
-        runpod_config = resolve_submission_config(env, image=image, gpu_type=gpu_type)
+        api_key = resolve_api_key(env)
+        image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
     except SubmissionInputError as error:
         raise typer.BadParameter(str(error)) from error
     template_id = template_id or env.get("RUNPOD_TEMPLATE_ID", "")
@@ -88,35 +90,31 @@ def submit_command(  # ruff: ignore[too-many-parameters, too-many-positional-par
     _validate_remote_paths(remote_output_dir, remote_staging_dir, remote_workdir)
 
     try:
-        with prepare_project(project_root, bootstrap_script) as project:
-            submission_options = SubmissionOptions(
-                project_dir=project.project_dir,
-                source_archive_path=project.source_archive_path,
-                bootstrap_script_path=project.bootstrap_script_path,
-                image_ref=runpod_config.image_ref,
-                template_id=template_id,
-                gpu_type_id=runpod_config.gpu_type_id,
-                output_dir=output_dir.resolve(),
-                remote_output_dir=PurePosixPath(remote_output_dir),
-                remote_staging_dir=PurePosixPath(remote_staging_dir),
-                remote_workdir=PurePosixPath(remote_workdir),
-                container_disk_gb=container_disk_gb,
-                startup_timeout_seconds=startup_timeout,
-            )
+        with prepare_submission(
+            project_root,
+            image_ref,
+            gpu_type_id,
+            bootstrap_script=bootstrap_script,
+            template_id=template_id,
+            output_dir=output_dir.resolve(),
+            remote_output_dir=PurePosixPath(remote_output_dir),
+            remote_staging_dir=PurePosixPath(remote_staging_dir),
+            remote_workdir=PurePosixPath(remote_workdir),
+            container_disk_gb=container_disk_gb,
+            startup_timeout_seconds=startup_timeout,
+        ) as submission_options:
             typer.echo(
                 f"Image: {submission_options.image_ref}\n"
                 f"GPU: {submission_options.gpu_type_id}\n"
                 f"Project: {submission_options.project_dir}\n"
-                f"Bootstrap: {project.bootstrap_script_path}"
+                f"Bootstrap: {submission_options.bootstrap_script_path}"
             )
             transport = RunpodSSHTransport(
-                workdir=PurePosixPath(remote_workdir),
+                workdir=submission_options.remote_workdir,
                 python=remote_python,
                 uv=remote_uv,
-                staging_dir=PurePosixPath(remote_staging_dir),
+                staging_dir=submission_options.remote_staging_dir,
             )
-            context.exit(
-                submit(submission_options, manager=RunpodSDKManager(runpod_config.api_key), transport=transport)
-            )
+            context.exit(submit(submission_options, manager=RunpodSDKManager(api_key), transport=transport))
     except SubmissionInputError as error:
         raise typer.BadParameter(str(error)) from error

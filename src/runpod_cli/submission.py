@@ -4,24 +4,20 @@ from __future__ import annotations
 
 import tempfile
 from contextlib import contextmanager
-from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from runpod_cli.errors import SubmissionInputError
+from runpod_cli.options import (
+    DEFAULT_REMOTE_OUTPUT_DIR,
+    DEFAULT_REMOTE_STAGING_DIR,
+    DEFAULT_REMOTE_WORKDIR,
+    SubmissionOptions,
+)
 from runpod_cli.source import build_source_archive
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedProject:
-    """Validated project files whose source archive is live in a temp directory."""
-
-    project_dir: Path
-    source_archive_path: Path
-    bootstrap_script_path: Path
 
 
 def validate_project_artifacts(source_archive: Path, bootstrap_script: Path) -> None:
@@ -37,11 +33,25 @@ def validate_project_artifacts(source_archive: Path, bootstrap_script: Path) -> 
 
 
 @contextmanager
-def prepare_project(project_dir: Path, bootstrap_script: Path | None = None) -> Generator[PreparedProject, None, None]:
-    """Validate and package project inputs for either submission workflow.
+def prepare_submission(  # ruff: ignore[too-many-parameters] - mode-specific options share one result type and default cleanly.
+    project_dir: Path,
+    image_ref: str,
+    gpu_type_id: str,
+    *,
+    bootstrap_script: Path | None = None,
+    template_id: str | None = None,
+    output_dir: Path = Path("runpod-output"),
+    remote_output_dir: PurePosixPath = DEFAULT_REMOTE_OUTPUT_DIR,
+    remote_staging_dir: PurePosixPath = DEFAULT_REMOTE_STAGING_DIR,
+    remote_workdir: PurePosixPath = DEFAULT_REMOTE_WORKDIR,
+    container_disk_gb: int = 50,
+    startup_timeout_seconds: float | None = None,
+    poll_interval_seconds: float = 2,
+) -> Generator[SubmissionOptions, None, None]:
+    """Prepare one common options object for either submission workflow.
 
     Yields:
-        Project paths and a source archive that remain valid inside the context.
+        Shared options and a source archive that remain valid inside the context.
 
     Raises:
         SubmissionInputError: The project or bootstrap script is missing.
@@ -57,4 +67,18 @@ def prepare_project(project_dir: Path, bootstrap_script: Path | None = None) -> 
     with tempfile.TemporaryDirectory(prefix="runpod-submit-") as temp_dir:
         source_archive_path = build_source_archive(project_root, Path(temp_dir) / "project.tar.gz")
         validate_project_artifacts(source_archive_path, bootstrap_path)
-        yield PreparedProject(project_root, source_archive_path, bootstrap_path)
+        yield SubmissionOptions(
+            project_dir=project_root,
+            source_archive_path=source_archive_path,
+            bootstrap_script_path=bootstrap_path,
+            image_ref=image_ref,
+            gpu_type_id=gpu_type_id,
+            template_id=template_id,
+            output_dir=output_dir,
+            remote_output_dir=remote_output_dir,
+            remote_staging_dir=remote_staging_dir,
+            remote_workdir=remote_workdir,
+            container_disk_gb=container_disk_gb,
+            startup_timeout_seconds=startup_timeout_seconds,
+            poll_interval_seconds=poll_interval_seconds,
+        )
