@@ -17,7 +17,6 @@ from rich.text import Text
 from runpod_cli.catalog import Cloud, ResourceKind, RunpodCatalog
 from runpod_cli.detached import submit_command as detached_submit_command
 from runpod_cli.diagnostics import check_configuration
-from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
 from runpod_cli.read_api import RunpodReadAPI
 from runpod_cli.run_commands import app as runs_app
 from runpod_cli.submission import submit_command
@@ -101,14 +100,10 @@ def _show_resources(  # ruff: ignore[too-many-parameters] - shared CLI options.
     if kind == ResourceKind.CPU and vcpus & (vcpus - 1):
         message = "CPU vCPU count must be a power of two."
         raise typer.BadParameter(message)
-    try:
-        with httpx.Client(timeout=20.0) as client:
-            records = RunpodCatalog(client, api_key).list_resources(
-                kind, cloud=cloud, vcpus=vcpus, count=count, include_unavailable=include_unavailable
-            )
-    except SubmissionRuntimeError as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from None
+    with httpx.Client(timeout=20.0) as client:
+        records = RunpodCatalog(client, api_key).list_resources(
+            kind, cloud=cloud, vcpus=vcpus, count=count, include_unavailable=include_unavailable
+        )
     if json_output:
         typer.echo(json.dumps(records, indent=2))
     else:
@@ -149,18 +144,13 @@ def get_pods(
 
     Raises:
         BadParameter: API key is missing.
-        Exit: Pod listing failed.
     """
     api_key = os.environ.get("RUNPOD_API_KEY", "").strip()
     if not api_key:
         message = "Set RUNPOD_API_KEY with pods:read access."
         raise typer.BadParameter(message)
-    try:
-        with httpx.Client(timeout=20.0) as client:
-            records = RunpodReadAPI(client, api_key).list_pods()
-    except SubmissionRuntimeError as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
+    with httpx.Client(timeout=20.0) as client:
+        records = RunpodReadAPI(client, api_key).list_pods()
     if json_output:
         typer.echo(json.dumps(records, indent=2))
         return
@@ -197,21 +187,13 @@ def doctor(
 
 
 def main() -> None:
-    """Run the unified Runpod application.
-
-    Raises:
-        Exit: A submission or storage operation failed.
-    """
+    """Run the unified Runpod application."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(message)s",
         handlers=[RichHandler(markup=True, show_level=False, show_path=False, show_time=False)],
     )
-    try:
-        app()
-    except (SubmissionError, SubmissionRuntimeError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
+    app()
 
 
 if __name__ == "__main__":
