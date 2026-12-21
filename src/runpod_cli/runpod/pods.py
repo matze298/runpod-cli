@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import httpx
 
 from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.runpod.auth import bearer_headers
 from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
@@ -43,7 +44,7 @@ def create_detached_pod(
     try:
         response = client.post(
             "https://api.runpod.io/v2/pods",
-            headers={"Authorization": f"Bearer {api_key}"},
+            headers=bearer_headers(api_key),
             json=body,
         )
         response.raise_for_status()

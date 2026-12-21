@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError, SubmissionTimeoutError
-from runpod_cli.images import is_digest_pinned
+from runpod_cli.runpod.config import validate_compute, validate_container_disk
+from runpod_cli.submission import validate_project_artifacts
 
 if TYPE_CHECKING:
     from runpod_cli.attached.ssh import RunpodSSHTransport
@@ -23,22 +24,9 @@ logger = logging.getLogger(__name__)
 
 
 def _validate_options(options: SubmissionOptions) -> None:
-    if not is_digest_pinned(options.image_ref):
-        message = "Runpod image must be pinned by an @sha256: digest."
-        raise SubmissionError(message)
-    if not options.gpu_type_id.strip():
-        message = "A Runpod GPU type ID is required."
-        raise SubmissionError(message)
-    for label, path in (
-        ("Source archive", options.source_archive_path),
-        ("Bootstrap script", options.bootstrap_script_path),
-    ):
-        if not path.is_file():
-            message = f"{label} does not exist: {path}"
-            raise SubmissionError(message)
-    if options.container_disk_gb < 1:
-        message = "Container disk size must be positive."
-        raise SubmissionError(message)
+    validate_compute(options.image_ref, options.gpu_type_id)
+    validate_project_artifacts(options.source_archive_path, options.bootstrap_script_path)
+    validate_container_disk(options.container_disk_gb)
     if (
         options.startup_timeout_seconds is not None and options.startup_timeout_seconds <= 0
     ) or options.poll_interval_seconds < 0:

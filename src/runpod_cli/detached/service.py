@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING
 
 from runpod_cli.detached.pod_launcher import build_pod_command
 from runpod_cli.errors import SubmissionError
+from runpod_cli.runpod.config import validate_compute, validate_container_disk
 from runpod_cli.runpod.pods import create_detached_pod
 from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, package_detached_run_inputs
+from runpod_cli.submission import validate_project_artifacts
 
 if TYPE_CHECKING:
     import httpx
@@ -44,6 +46,9 @@ def submit_detached(
     Raises:
         SubmissionError: Runtime exceeds the presigned URL limit.
     """
+    validate_compute(options.image_ref, options.gpu_type_id)
+    validate_project_artifacts(options.source_archive_path, options.bootstrap_script_path)
+    validate_container_disk(options.container_disk_gb)
     if max_runtime_seconds <= 0 or max_runtime_seconds + UPLOAD_GRACE_SECONDS > MAX_PRESIGN_SECONDS:
         message = "--max-runtime-minutes must be positive and no longer than 6 days 23 hours."
         raise SubmissionError(message)

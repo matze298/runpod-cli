@@ -6,6 +6,7 @@ import pytest
 from rich.text import Text
 from typer.testing import CliRunner
 
+from runpod_cli import submission as common_submission
 from runpod_cli.attached import submission
 from runpod_cli.cli import app
 from runpod_cli.options import SubmissionOptions
@@ -30,7 +31,7 @@ def test_missing_api_key_fails_before_packaging_source(tmp_path: Path, monkeypat
     """Reject missing cloud credentials before local build or Pod creation."""
     # GIVEN the API key is absent and building is forbidden
     monkeypatch.setattr(
-        submission,
+        common_submission,
         "build_source_archive",
         lambda *_args: pytest.fail("source packaging should not run"),
     )
@@ -63,7 +64,7 @@ def test_missing_runpod_settings_fail_before_packaging_source(
     """Reject incomplete Runpod configuration before local build or Pod creation."""
     # GIVEN one required Runpod setting is absent and building is forbidden
     monkeypatch.setattr(
-        submission,
+        common_submission,
         "build_source_archive",
         lambda *_args: pytest.fail("source packaging should not run"),
     )
@@ -88,7 +89,7 @@ def test_missing_project_metadata_fails_before_packaging_source(
     """Reject non-project directories before invoking uv or contacting Runpod."""
     # GIVEN the selected directory has no project metadata and building is forbidden
     monkeypatch.setattr(
-        submission,
+        common_submission,
         "build_source_archive",
         lambda *_args: pytest.fail("source packaging should not run"),
     )
@@ -100,7 +101,7 @@ def test_missing_project_metadata_fails_before_packaging_source(
     }
 
     # WHEN the submission command runs
-    result = CliRunner().invoke(app, ["submit", "--project-dir", str(tmp_path)], obj=environment)
+    result = CliRunner().invoke(app, ["submit-attached", "--project-dir", str(tmp_path)], obj=environment)
 
     # THEN validation exits before packaging project source
     assert result.exit_code == 2  # ruff: ignore[magic-value-comparison] - pytest expectation.
@@ -136,7 +137,7 @@ def test_selects_project_bootstrap_and_passes_options_to_submit(
         submitted.append(options)
         return 0
 
-    monkeypatch.setattr(submission, "build_source_archive", fake_package)
+    monkeypatch.setattr(common_submission, "build_source_archive", fake_package)
     monkeypatch.setattr(submission, "RunpodSDKManager", lambda _api_key: object())
     transport_settings: list[dict[str, object]] = []
 

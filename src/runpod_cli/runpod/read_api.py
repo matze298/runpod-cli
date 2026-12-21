@@ -7,6 +7,7 @@ from typing import cast
 import httpx
 
 from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.runpod.auth import bearer_headers
 
 
 def _decode_log_events(lines: Iterable[str]) -> Iterator[dict[str, object]]:
@@ -85,7 +86,7 @@ class RunpodReadAPI:
         try:
             response = self.client.get(
                 f"https://api.runpod.io/v2/{path}",
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers=bearer_headers(self.api_key),
                 params=params,
             )
             response.raise_for_status()
@@ -154,7 +155,7 @@ class RunpodReadAPI:
         Raises:
             SubmissionRuntimeError: The stream failed or contained malformed events.
         """
-        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "text/event-stream"}
+        headers = bearer_headers(self.api_key, {"Accept": "text/event-stream"})
         if last_event_id is not None:
             headers["Last-Event-ID"] = last_event_id
         try:

@@ -1,7 +1,6 @@
 """Typer command-line entry point for Runpod submissions."""
 
 import os
-import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Annotated, cast
 
@@ -9,10 +8,11 @@ import typer
 
 from runpod_cli.attached.runner import submit
 from runpod_cli.attached.ssh import RunpodSSHTransport
-from runpod_cli.images import is_digest_pinned
+from runpod_cli.errors import SubmissionInputError
 from runpod_cli.options import DEFAULT_REMOTE_WORKDIR, SubmissionOptions
+from runpod_cli.runpod.config import resolve_submission_config
 from runpod_cli.runpod.sdk import RunpodSDKManager
-from runpod_cli.source import build_source_archive
+from runpod_cli.submission import prepare_project
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -78,65 +78,45 @@ def submit_command(  # ruff: ignore[too-many-parameters, too-many-positional-par
         message = "startup timeout must be greater than zero when set."
         raise typer.BadParameter(message)
 
-    image_ref = image or env.get("RUNPOD_IMAGE", "")
-    if not image_ref:
-        message = "set --image or RUNPOD_IMAGE to a digest-pinned base image."
-        raise typer.BadParameter(message)
+    try:
+        runpod_config = resolve_submission_config(env, image=image, gpu_type=gpu_type)
+    except SubmissionInputError as error:
+        raise typer.BadParameter(str(error)) from error
     template_id = template_id or env.get("RUNPOD_TEMPLATE_ID", "")
     template_id = template_id.strip() or None
-    gpu_type_id = gpu_type or env.get("RUNPOD_GPU_TYPE", "")
-    if not gpu_type_id.strip():
-        message = "set --gpu-type or RUNPOD_GPU_TYPE."
-        raise typer.BadParameter(message)
-    api_key = env.get("RUNPOD_API_KEY", "")
-    if not api_key:
-        message = "set RUNPOD_API_KEY before submitting a Pod."
-        raise typer.BadParameter(message)
-    if not is_digest_pinned(image_ref):
-        message = "Runpod image must be pinned by an @sha256: digest."
-        raise typer.BadParameter(message)
     project_root = project_dir.resolve()
-    if not (project_root / "pyproject.toml").is_file():
-        message = f"project directory has no pyproject.toml: {project_root}"
-        raise typer.BadParameter(message)
-
-    bootstrap_script_path = (bootstrap_script or project_root / "runpod_bootstrap.sh").resolve()
-    if not bootstrap_script_path.is_file():
-        message = (
-            f"no bootstrap script found at {bootstrap_script_path}; create project-root runpod_bootstrap.sh "
-            "or pass --bootstrap-script PATH."
-        )
-        raise typer.BadParameter(message)
-
     _validate_remote_paths(remote_output_dir, remote_staging_dir, remote_workdir)
 
-    with tempfile.TemporaryDirectory(prefix="runpod-submit-") as temp_dir:
-        temp_path = Path(temp_dir)
-        source_archive_path = build_source_archive(project_root, temp_path / "project.tar.gz")
-        submission_options = SubmissionOptions(
-            project_dir=project_root,
-            source_archive_path=source_archive_path,
-            bootstrap_script_path=bootstrap_script_path,
-            image_ref=image_ref,
-            template_id=template_id,
-            gpu_type_id=gpu_type_id,
-            output_dir=output_dir.resolve(),
-            remote_output_dir=PurePosixPath(remote_output_dir),
-            remote_staging_dir=PurePosixPath(remote_staging_dir),
-            remote_workdir=PurePosixPath(remote_workdir),
-            container_disk_gb=container_disk_gb,
-            startup_timeout_seconds=startup_timeout,
-        )
-        typer.echo(
-            f"Image: {submission_options.image_ref}\n"
-            f"GPU: {submission_options.gpu_type_id}\n"
-            f"Project: {submission_options.project_dir}\n"
-            f"Bootstrap: {bootstrap_script_path}"
-        )
-        transport = RunpodSSHTransport(
-            workdir=PurePosixPath(remote_workdir),
-            python=remote_python,
-            uv=remote_uv,
-            staging_dir=PurePosixPath(remote_staging_dir),
-        )
-        context.exit(submit(submission_options, manager=RunpodSDKManager(api_key), transport=transport))
+    try:
+        with prepare_project(project_root, bootstrap_script) as project:
+            submission_options = SubmissionOptions(
+                project_dir=project.project_dir,
+                source_archive_path=project.source_archive_path,
+                bootstrap_script_path=project.bootstrap_script_path,
+                image_ref=runpod_config.image_ref,
+                template_id=template_id,
+                gpu_type_id=runpod_config.gpu_type_id,
+                output_dir=output_dir.resolve(),
+                remote_output_dir=PurePosixPath(remote_output_dir),
+                remote_staging_dir=PurePosixPath(remote_staging_dir),
+                remote_workdir=PurePosixPath(remote_workdir),
+                container_disk_gb=container_disk_gb,
+                startup_timeout_seconds=startup_timeout,
+            )
+            typer.echo(
+                f"Image: {submission_options.image_ref}\n"
+                f"GPU: {submission_options.gpu_type_id}\n"
+                f"Project: {submission_options.project_dir}\n"
+                f"Bootstrap: {project.bootstrap_script_path}"
+            )
+            transport = RunpodSSHTransport(
+                workdir=PurePosixPath(remote_workdir),
+                python=remote_python,
+                uv=remote_uv,
+                staging_dir=PurePosixPath(remote_staging_dir),
+            )
+            context.exit(
+                submit(submission_options, manager=RunpodSDKManager(runpod_config.api_key), transport=transport)
+            )
+    except SubmissionInputError as error:
+        raise typer.BadParameter(str(error)) from error

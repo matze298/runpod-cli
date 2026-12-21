@@ -33,6 +33,7 @@ def test_detached_pod_uses_native_lifecycle_controls() -> None:
     # THEN Runpod owns Pod shutdown when the entrypoint exits or reaches stopAt
     body = json.loads(requests[0].content)
     assert pod_id == "pod-1"
+    assert requests[0].headers["Authorization"] == "Bearer key"
     assert body["restarts"] == {"policy": "NEVER", "terminateOnExit": True}
     assert body["stopAt"] == "2030-01-01T00:00:00Z"
 

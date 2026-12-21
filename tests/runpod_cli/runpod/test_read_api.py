@@ -56,6 +56,7 @@ def test_stream_logs_yields_lines_and_reconnects_with_last_event_id() -> None:
         {"id": "event-2", "source": "stderr", "line": "oops", "ts": 2},
     ]
     assert requests[0].url.path == "/v2/pods/pod-1/logs"
+    assert requests[0].headers["authorization"] == "Bearer test-key"
     assert requests[0].headers["last-event-id"] == "event-0"
 
 
