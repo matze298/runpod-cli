@@ -6,13 +6,16 @@ from pathlib import Path
 
 import httpx
 
-from runpod_cli.errors import SubmissionRuntimeError
+from runpod_cli.errors import SubmissionInputError, SubmissionRuntimeError
+from runpod_cli.experiments import load_experiment, resolve_experiment_values
 from runpod_cli.images import is_digest_pinned
 from runpod_cli.runpod.catalog import ResourceKind, RunpodCatalog
 from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
-def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx.Client) -> dict[str, str | None]:
+def check_configuration(
+    project_dir: Path, env: Mapping[str, str], client: httpx.Client, *, experiment: str | None = None
+) -> dict[str, str | None]:
     """Collect diagnostics without provisioning resources or revealing credentials.
 
     Returns:
@@ -20,6 +23,15 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
     """
     key = env.get("RUNPOD_API_KEY", "").strip()
     gpu = env.get("RUNPOD_GPU_TYPE", "").strip()
+    image = env.get("RUNPOD_IMAGE", "")
+    experiment_error: str | None = None
+    if experiment is not None:
+        try:
+            resolved = resolve_experiment_values(load_experiment(project_dir, experiment), env)
+            gpu = resolved.gpu_type_id or ""
+            image = resolved.image_ref or ""
+        except SubmissionInputError as error:
+            experiment_error = str(error)
     storage_configured = all(
         env.get(key, "").strip() for key in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
     )
@@ -27,12 +39,14 @@ def check_configuration(project_dir: Path, env: Mapping[str, str], client: httpx
         "Local uv": None if shutil.which("uv") else "uv not found on PATH",
         "Project": None if (project_dir / "pyproject.toml").is_file() else "Missing pyproject.toml",
         "API key": None if key else "Set RUNPOD_API_KEY",
-        "Image": None if is_digest_pinned(env.get("RUNPOD_IMAGE", "")) else "Set digest-pinned RUNPOD_IMAGE",
+        "Image": None if is_digest_pinned(image) else "Set digest-pinned image in runpod.yaml or RUNPOD_IMAGE",
         "GPU type": None if gpu else "Set RUNPOD_GPU_TYPE",
         "R2 storage": None
         if storage_configured
         else "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET",
     }
+    if experiment is not None:
+        checks["Experiment"] = experiment_error
     if not key:
         return checks
 

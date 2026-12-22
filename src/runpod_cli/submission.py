@@ -28,12 +28,14 @@ def validate_project_artifacts(source_archive: Path, bootstrap_script: Path) -> 
 
 
 @contextmanager
-def prepare_submission(
+def prepare_submission(  # ruff: ignore[too-many-parameters] - collect both workflows' shared submission inputs.
     project_dir: Path,
     image_ref: str,
     gpu_type_id: str,
     *,
     container_disk_gb: int = 50,
+    experiment: str | None = None,
+    experiment_config_path: Path | None = None,
 ) -> Generator[SubmissionOptions, None, None]:
     """Prepare one common options object for either submission workflow.
 
@@ -61,4 +63,6 @@ def prepare_submission(
             image_ref=image_ref,
             gpu_type_id=gpu_type_id,
             container_disk_gb=container_disk_gb,
+            experiment=experiment,
+            experiment_config_path=experiment_config_path,
         )

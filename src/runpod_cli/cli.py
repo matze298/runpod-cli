@@ -169,6 +169,7 @@ def get_pods(
 @app.command()
 def doctor(
     project_dir: Annotated[Path, typer.Option(file_okay=False, help="Local project to validate.")] = Path(),
+    experiment: Annotated[str | None, typer.Option(help="Validate a named experiment from runpod.yaml.")] = None,
 ) -> None:
     """Validate local configuration and read-only Runpod API access.
 
@@ -176,7 +177,7 @@ def doctor(
         Exit: One or more checks failed.
     """
     with httpx.Client(timeout=20.0) as client:
-        checks = check_configuration(project_dir, os.environ, client)
+        checks = check_configuration(project_dir, os.environ, client, experiment=experiment)
     table = Table(title="Runpod configuration checks")
     table.add_column("Check")
     table.add_column("Result")
