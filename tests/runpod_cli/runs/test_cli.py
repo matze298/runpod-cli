@@ -85,9 +85,9 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     assert "Submitted detached run run-1" in result.output
 
 
-@pytest.mark.parametrize("registry_flag", [True, False])
+@pytest.mark.parametrize("config_flag", [True, False])
 def test_submit_named_experiment_applies_profile_and_cli_disk_override(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, registry_flag: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, config_flag: bool
 ) -> None:
     """Resolve project profiles and apply the command-line disk override."""
     # GIVEN a project with an experiment config and a mocked Runpod boundary
@@ -129,8 +129,8 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
     # WHEN the profile is submitted with a disk override
     args = ["submit", "--project-dir", str(project), "--experiment", "trial", "--container-disk-gb", "91"]
     env = {"RUNPOD_API_KEY": "key", "RUNPOD_CONFIG": "custom.yaml"}
-    if registry_flag:
-        args.extend(["--config", "custom.yaml"])
+    if config_flag:
+        args.extend(["--experiment-config", "custom.yaml"])
         env["RUNPOD_CONFIG"] = "missing.yaml"
     result = CliRunner().invoke(app, args, obj=env)
 

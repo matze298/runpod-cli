@@ -12,6 +12,7 @@ from rich.console import Console
 
 from runpod_cli.errors import SubmissionError
 from runpod_cli.experiments import load_experiment
+from runpod_cli.options import resolve_experiment_config_path
 from runpod_cli.runpod.auth import resolve_api_key
 from runpod_cli.runpod.config import resolve_submission_values
 from runpod_cli.runs.logs import stream_pod_logs
@@ -29,7 +30,10 @@ def submit_command(
     context: typer.Context,
     project_dir: Annotated[Path, typer.Option(file_okay=False, help="Project directory to package.")] = Path(),
     experiment: Annotated[str | None, typer.Option(help="Named experiment from project configuration.")] = None,
-    config: Annotated[Path | None, typer.Option(help="Registry path (default: RUNPOD_CONFIG or runpod.yaml).")] = None,
+    experiment_config: Annotated[
+        Path | None,
+        typer.Option("--experiment-config", help="Experiment config file (default: RUNPOD_CONFIG or runpod.yaml)."),
+    ] = None,
     image: Annotated[str | None, typer.Option(help="Digest-pinned container image.")] = None,
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID.")] = None,
     max_runtime_minutes: Annotated[
@@ -56,7 +60,7 @@ def submit_command(
                 project_dir,
                 experiment,
                 env,
-                registry_path=config,
+                experiment_config_path=resolve_experiment_config_path(project_dir, experiment_config, env),
                 image=image,
                 gpu_type=gpu_type,
                 container_disk_gb=container_disk_gb,

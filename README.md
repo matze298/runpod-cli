@@ -104,26 +104,28 @@ experiments:
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 
-Both `submit --experiment` and `doctor --experiment` select the experiment registry in this order: `--config PATH`, `RUNPOD_CONFIG` (including from the local dotenv file), then `runpod.yaml`. Relative registry paths and the training paths inside the registry are resolved against `--project-dir`, not the registry's directory. Absolute paths are allowed if they remain inside the project. A missing selected registry is an error; the CLI does not fall back.
+Both `submit --experiment` and `doctor --experiment` select their experiment config file in this order: `--experiment-config PATH`, `RUNPOD_CONFIG` (including from the local dotenv file), then `runpod.yaml` in the project root. Relative paths are resolved against `--project-dir`. The experiment config file and the selected workload config must remain inside the project. A missing selected experiment config file is an error; the CLI does not fall back.
 
 ```bash
-runpod-cli submit --project-dir . --config configs/experiments.yaml --experiment baseline
-RUNPOD_CONFIG=configs/experiments.yaml runpod-cli doctor --project-dir . --experiment baseline
+runpod-cli submit --experiment baseline --experiment-config configs/experiments.yaml
+RUNPOD_CONFIG=configs/experiments.yaml runpod-cli doctor --experiment baseline
 ```
 
 The hello-world profile points to `experiments/hello-world.yaml`, where the workload selects its output marker filename.
 
 ### Hello-world example
 
-After configuring credentials and checking access with `doctor`, choose either submission form below. The first uses the named profile in `runpod.yaml`; the second supplies Pod settings directly and lets the bootstrap use its default workload config.
+When run from this repository root, `--project-dir` defaults to the current directory and can be omitted. After configuring credentials and checking access with `doctor`, choose either submission form below. The first uses the named profile in `runpod.yaml`; the second supplies Pod settings directly without selecting a profile.
 
 ```bash
 # Named experiment profile
-uv run runpod-cli submit --project-dir . --experiment hello-world --watch
+uv run runpod-cli submit --experiment hello-world --watch
 
 # Direct Pod settings
-uv run runpod-cli submit --project-dir . --image 'runpod/base:2.1.1-ubuntu2404@sha256:c5838b70cc85d29ef1b30dce9482da51d20872767a5f92ff911d3df854b82f65' --gpu-type 'NVIDIA RTX A4000' --container-disk-gb 50 --max-runtime-minutes 15 --watch
+uv run runpod-cli submit --image 'runpod/base:2.1.1-ubuntu2404@sha256:c5838b70cc85d29ef1b30dce9482da51d20872767a5f92ff911d3df854b82f65' --gpu-type 'NVIDIA RTX A4000' --container-disk-gb 50 --max-runtime-minutes 15 --watch
 ```
+
+In both cases, `runpod_bootstrap.sh` runs `examples/hello_world.py` with `experiments/hello-world.yaml`. The named profile selects that config explicitly; the direct command uses the bootstrap's default config path. The Python example prints the greeting and writes `outputs/hello-world.txt` under `RUNPOD_OUTPUTS`.
 
 After submission, use the run ID printed by the CLI to download the output and delete the stored run:
 
