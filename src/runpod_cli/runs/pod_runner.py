@@ -128,6 +128,39 @@ def run_bootstrap(  # ruff: ignore[too-many-parameters, too-many-positional-para
         return process.wait(), timed_out
 
 
+def run_bootstrap_with_dataset(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - mirrors bootstrap inputs plus two dataset inputs.
+    project: Path,
+    bootstrap: Path,
+    stdout_path: Path,
+    stderr_path: Path,
+    runtime: int,
+    environment: dict[str, str],
+    manifest_url: str,
+    dataset_path: Path,
+) -> tuple[int, bool]:
+    """Stage an optional dataset, then run the ordinary project bootstrap.
+
+    Returns:
+        The bootstrap exit code and whether staging reached the runtime limit.
+    """
+    started_at = time.monotonic()
+    try:
+        from runpod_cli.datasets.staging import stage_dataset  # ruff: ignore[import-outside-top-level] - included only in dataset runs.
+
+        environment["RUNPOD_DATASET_PATH"] = str(stage_dataset(manifest_url, dataset_path, runtime))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        timed_out = time.monotonic() - started_at >= runtime
+        stdout_path.touch()
+        stderr_path.write_text(f"Dataset staging failed: {type(error).__name__}.\n", encoding="utf-8")
+        return 1, timed_out
+    remaining = runtime - int(time.monotonic() - started_at)
+    if remaining <= 0:
+        stdout_path.touch()
+        stderr_path.write_text("Dataset staging exceeded the workload runtime.\n", encoding="utf-8")
+        return 1, True
+    return run_bootstrap(project, bootstrap, stdout_path, stderr_path, remaining, environment)
+
+
 def run(config: dict[str, object], input_bundle: Path) -> int:
     """Run the project bootstrap, capture logs, and upload outputs.
 
@@ -154,14 +187,25 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
         environment = os.environ.copy()
         if config.get("has_experiment_config") is True:
             environment["RUNPOD_EXPERIMENT_CONFIG"] = str(root / "experiment.yaml")
-        code, timed_out = run_bootstrap(
-            project,
-            root / "bootstrap.sh",
-            stdout_path,
-            stderr_path,
-            runtime,
-            environment,
-        )
+        dataset_manifest_url = config.get("dataset_manifest_url")
+        dataset_path = config.get("dataset_path")
+        if dataset_path is not None:
+            environment["RUNPOD_DATASET_PATH"] = str(dataset_path)
+        if dataset_manifest_url:
+            code, timed_out = run_bootstrap_with_dataset(
+                project=project,
+                bootstrap=root / "bootstrap.sh",
+                stdout_path=stdout_path,
+                stderr_path=stderr_path,
+                runtime=runtime,
+                environment=environment,
+                manifest_url=str(dataset_manifest_url),
+                dataset_path=Path(str(dataset_path)),
+            )
+        else:
+            code, timed_out = run_bootstrap(
+                project, root / "bootstrap.sh", stdout_path, stderr_path, runtime, environment
+            )
         # Keep the manifest small; logs and workload files are the useful payload.
         manifest = {
             "run_id": config["run_id"],
@@ -169,6 +213,9 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
             "timed_out": timed_out,
             "finished_at": dt.datetime.now(dt.UTC).isoformat(),
         }
+        for key in ("experiment_name", "experiment_config_sha256"):
+            if key in config:
+                manifest[key] = config[key]
         result = write_result_archive(root, output, manifest)
         if result.stat().st_size > MAX_SINGLE_UPLOAD_BYTES:
             msg = "result archive exceeds R2's 4.995 GiB single-upload limit"

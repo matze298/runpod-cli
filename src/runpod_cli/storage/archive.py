@@ -10,14 +10,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
 
 
 MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
 
 
 def package_run_inputs(
-    source_archive: Path, bootstrap_script: Path, experiment_config_path: Path | None = None
+    source_archive: Path,
+    bootstrap_script: Path,
+    experiment_config_path: Path | None = None,
+    *,
+    dataset_staging: bool = False,
 ) -> bytes:
     """Package the project, bootstrap, and the runner's small Python package.
 
@@ -36,11 +40,14 @@ def package_run_inputs(
         archive.add(package_root / "storage/__init__.py", arcname="runpod_cli/storage/__init__.py")
         archive.add(package_root / "runs/pod_runner.py", arcname="runpod_cli/runs/pod_runner.py")
         archive.add(package_root / "storage/archive.py", arcname="runpod_cli/storage/archive.py")
+        if dataset_staging:
+            archive.add(package_root / "datasets/__init__.py", arcname="runpod_cli/datasets/__init__.py")
+            archive.add(package_root / "datasets/staging.py", arcname="runpod_cli/datasets/staging.py")
     return buffer.getvalue()
 
 
 def download_run_result_from_storage(
-    storage: RunStorage,
+    storage: StorageProvider,
     run_id: str,
     output_parent: Path,
     *,

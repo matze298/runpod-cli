@@ -14,7 +14,13 @@ class R2Storage(RunStorage):
     """Configure common run storage operations for Cloudflare R2."""
 
     @classmethod
-    def from_environment(cls, environment: dict[str, str] | None = None) -> R2Storage:
+    def from_environment(
+        cls,
+        environment: dict[str, str] | None = None,
+        *,
+        bucket: str | None = None,
+        bucket_environment: str = "R2_OUTPUT_BUCKET",
+    ) -> R2Storage:
         """Build a Cloudflare R2 client from the documented environment variables.
 
         Returns:
@@ -27,9 +33,11 @@ class R2Storage(RunStorage):
         account_id = env.get("R2_ACCOUNT_ID", "").strip()
         access_key = env.get("R2_ACCESS_KEY_ID", "").strip()
         secret_key = env.get("R2_SECRET_ACCESS_KEY", "").strip()
-        bucket = env.get("R2_BUCKET", "").strip()
-        if not all((account_id, access_key, secret_key, bucket)):
-            message = "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET."
+        selected_bucket = bucket or env.get(bucket_environment, "").strip() or env.get("R2_BUCKET", "").strip()
+        if not all((account_id, access_key, secret_key, selected_bucket)):
+            message = (
+                f"Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, plus {bucket_environment} or R2_BUCKET."
+            )
             raise SubmissionError(message)
         client = boto3.client(
             "s3",
@@ -38,4 +46,4 @@ class R2Storage(RunStorage):
             aws_secret_access_key=secret_key,
             region_name="auto",
         )
-        return cls(client, bucket)
+        return cls(client, selected_bucket)

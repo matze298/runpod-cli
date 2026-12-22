@@ -29,9 +29,9 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     }
     storage = object()
     monkeypatch.setattr(
-        runs_cli.R2Storage,
-        "from_environment",
-        classmethod(lambda _cls, _environment=None: storage),
+        runs_cli,
+        "create_storage_provider",
+        lambda _settings, _environment: storage,
     )
 
     def build_archive(_source: Path, destination: Path) -> Path:
@@ -41,15 +41,16 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     monkeypatch.setattr(common_submission, "build_source_archive", build_archive)
     submitted: list[tuple[object, SubmissionOptions, str, int]] = []
 
-    def submit_run(
+    def submit_run(  # ruff: ignore[too-many-parameters] - mirrors submit_run's optional dataset input.
         supplied_storage: object,
         client: httpx.Client,
         options: SubmissionOptions,
         *,
         api_key: str,
         max_runtime_seconds: int,
+        dataset: object | None = None,
     ) -> tuple[str, str]:
-        del client
+        del client, dataset
         submitted.append((supplied_storage, options, api_key, max_runtime_seconds))
         return "run-1", "pod-1"
 
@@ -103,7 +104,7 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
         "experiments:\n  trial:\n    config: experiments/trial.yaml\n    container_disk_gb: 80\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(runs_cli.R2Storage, "from_environment", classmethod(lambda _cls, _env=None: object()))
+    monkeypatch.setattr(runs_cli, "create_storage_provider", lambda _settings, _env: object())
 
     def build_archive(_source: Path, destination: Path) -> Path:
         destination.touch()
@@ -119,8 +120,9 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
         *,
         api_key: str,
         max_runtime_seconds: int,
+        dataset: object | None = None,
     ) -> tuple[str, str]:
-        del api_key
+        del api_key, dataset
         submitted.append((options, max_runtime_seconds))
         return "run-1", "pod-1"
 

@@ -32,7 +32,10 @@ runpod-cli --help
 | `R2_ACCOUNT_ID` | — | required |
 | `R2_ACCESS_KEY_ID` | — | required |
 | `R2_SECRET_ACCESS_KEY` | — | required |
-| `R2_BUCKET` | — | required |
+| `R2_BUCKET` | — | fallback bucket for both storage configs |
+| `R2_OUTPUT_BUCKET` | — | output bucket override |
+| `R2_DATASET_BUCKET` | — | dataset bucket override |
+| `RUNPOD_OUTPUT_STORAGE_PROVIDER` | — | `r2` |
 
 ### API key permissions
 
@@ -66,7 +69,7 @@ runpod-cli runs delete <run-id>
 
 `submit` is detached and returns after the Pod has been created. `--watch` streams live container and system logs from Runpod's [Pod log stream](https://docs.runpod.io/api-reference-v2/pods/stream-pod-logs), then exits when the result archive is stored. Ctrl+C stops the local watcher; the run keeps going. The project must contain `runpod_bootstrap.sh`.
 
-Configure `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell, `.env`, or `.env.runpod`. The R2 bucket must be private and have a lifecycle rule expiring `runs/` objects after 30 days. The CLI uses per-object presigned URLs; the Pod does not receive the R2 account secret. `download --delete` verifies the archive, paths and SHA-256 values before extracting and deleting cloud objects.
+Configure `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in the shell, `.env`, or `.env.runpod`. Set `R2_BUCKET` as a shared default, or use `R2_OUTPUT_BUCKET` and `R2_DATASET_BUCKET` for separate buckets. The R2 buckets must be private; configure a lifecycle rule for the output bucket to expire `runs/` objects after 30 days. The CLI uses per-object presigned URLs; the Pod does not receive the R2 account secret. `download --delete` verifies the archive, paths and SHA-256 values before extracting and deleting cloud objects.
 
 V1 uses one presigned R2 `PutObject` URL, so input and result archives are limited to 4.995 GiB (R2's 5 GiB minus 5 MiB single-request ceiling). Multipart uploads are still missing; this is a transfer implementation limit, not a recommended run size.
 
@@ -97,10 +100,17 @@ defaults:
 experiments:
   baseline:
     config: experiments/baseline.yaml
+    dataset:
+      provider: r2
+      bucket: training-data
+      prefix: nfl
+      selector: v1/train.parquet
   larger-disk:
     config: experiments/baseline.yaml
     container_disk_gb: 100
 ```
+
+Dataset and output storage have separate provider settings, both defaulting to `r2`. Dataset settings are optional per experiment; without one, the Pod run has no dataset transfer or dataset-specific metadata. An exact `selector` downloads one object; a selector ending in `/` downloads all nested files and keeps their paths relative to the selected prefix. The output bucket can differ from the dataset bucket. Dataset buckets can be set in the experiment YAML or through `R2_DATASET_BUCKET`; the output bucket is configured through `R2_OUTPUT_BUCKET`. Each falls back to `R2_BUCKET`. Files are staged on the Pod before bootstrap, with `RUNPOD_DATASET_PATH` pointing to the local staging directory. The CLI creates a temporary signed transfer manifest for the selected files; it does not snapshot dataset versions, so use immutable, versioned prefixes when repeatability matters.
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 

@@ -10,6 +10,7 @@ import httpx
 import typer
 from rich.console import Console
 
+from runpod_cli.datasets.factory import create_dataset_provider
 from runpod_cli.errors import SubmissionError
 from runpod_cli.experiments import load_experiment
 from runpod_cli.options import resolve_experiment_config_path
@@ -17,12 +18,14 @@ from runpod_cli.runpod.auth import resolve_api_key
 from runpod_cli.runpod.config import resolve_submission_values
 from runpod_cli.runs.logs import stream_pod_logs
 from runpod_cli.runs.service import submit_run
-from runpod_cli.storage.r2 import R2Storage
+from runpod_cli.storage.factory import create_storage_provider
+from runpod_cli.storage.settings import OutputStorageSettings
 from runpod_cli.submission import prepare_submission
 
 if TYPE_CHECKING:
+    from runpod_cli.datasets.base import DatasetProvider
     from runpod_cli.options import SubmissionOptions
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
 
 
 # ruff: ignore[too-many-parameters, too-many-positional-parameters, boolean-positional-parameter-default] - CLI wrapper.
@@ -71,7 +74,12 @@ def submit_command(
             image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
         disk_gb = resolved.container_disk_gb if resolved is not None else (container_disk_gb or 50)
         runtime_minutes = resolved.max_runtime_minutes if resolved is not None else (max_runtime_minutes or 360)
-        storage = R2Storage.from_environment(dict(env))
+        dataset = (
+            create_dataset_provider(resolved.dataset, dict(env))
+            if resolved is not None and resolved.dataset is not None
+            else None
+        )
+        storage = create_storage_provider(OutputStorageSettings.from_environment(env), dict(env))
         with prepare_submission(
             project_dir,
             image_ref,
@@ -86,18 +94,20 @@ def submit_command(
                 api_key=api_key,
                 max_runtime_seconds=runtime_minutes * 60,
                 watch=watch,
+                dataset=dataset,
             )
     except SubmissionError as error:
         raise typer.BadParameter(str(error)) from error
 
 
-def _submit_and_watch(
-    storage: RunStorage,
+def _submit_and_watch(  # ruff: ignore[too-many-parameters] - optional dataset joins the established submit inputs.
+    storage: StorageProvider,
     options: SubmissionOptions,
     *,
     api_key: str,
     max_runtime_seconds: int,
     watch: bool,
+    dataset: DatasetProvider | None = None,
 ) -> None:
     """Create the source bundle, submit the run, and optionally stream logs."""
     with httpx.Client(timeout=30.0) as client:
@@ -107,6 +117,7 @@ def _submit_and_watch(
             options,
             api_key=api_key,
             max_runtime_seconds=max_runtime_seconds,
+            dataset=dataset,
         )
         pod_url = f"https://console.runpod.io/pods?id={pod_id}"
         typer.echo(f"Submitted detached run {run_id} (Pod {pod_id})")

@@ -1,21 +1,74 @@
 """Tests for detached submission and result archives."""
 
+import base64
 import io
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - package import smoke test runs the fixed local interpreter command.
 import sys
 import tarfile
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
+import httpx
 import pytest
 
+from runpod_cli.datasets.r2 import R2Dataset
+from runpod_cli.experiments import DatasetSettings
+from runpod_cli.options import SubmissionOptions
 from runpod_cli.runs.pod_launcher import POD_BOOTSTRAP
 from runpod_cli.runs.pod_runner import run_bootstrap
+from runpod_cli.runs.service import submit_run
 from runpod_cli.storage.archive import (
     extract_result_archive,
     package_run_inputs,
     write_result_archive,
 )
+
+if TYPE_CHECKING:
+    from runpod_cli.storage.provider import StorageProvider
+
+
+class _SubmissionStorage:
+    """Capture run and dataset objects for submission behavior tests."""
+
+    def __init__(self) -> None:
+        """Create an in-memory object store."""
+        self.writes: dict[str, bytes] = {}
+        self.bucket = "private"
+
+    @staticmethod
+    def run_prefix(_run_id: str) -> str:
+        """Return the run-scoped object prefix."""
+        return "runs/run-1/"
+
+    @staticmethod
+    def exists(_key: str) -> bool:
+        """Report that the selected dataset object exists.
+
+        Returns:
+            True for the fixed test object.
+        """
+        return True
+
+    @staticmethod
+    def list_keys(_prefix: str) -> list[str]:
+        """Return the selected dataset objects."""
+        return ["datasets/v1/data.bin"]
+
+    @staticmethod
+    def presign(key: str, *, operation: str, expires_seconds: int) -> str:
+        """Create a deterministic URL for an object operation.
+
+        Returns:
+            A URL containing the operation and key.
+        """
+        del expires_seconds
+        return f"https://example.invalid/{operation}/{key}"
+
+    def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
+        """Capture one object write."""
+        del content_type
+        self.writes[key] = data
 
 
 def _archive(run_id: str, *, name: str = "outputs/model.bin") -> bytes:
@@ -51,6 +104,8 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
     package_root = tmp_path / "pod-root"
     package_root.mkdir()
     with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as archive:
+        names = archive.getnames()
+        assert "runpod_cli/datasets/staging.py" not in names
         for name in ("runpod_cli/runs/pod_runner.py", "runpod_cli/storage/archive.py"):
             source_file = archive.extractfile(name)
             assert source_file is not None
@@ -59,11 +114,62 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
             code = source_file.read()
             module_path.write_bytes(code)
             compile(code, name, "exec")
+        optional_bundle = package_run_inputs(source, bootstrap, dataset_staging=True)
+        with tarfile.open(fileobj=io.BytesIO(optional_bundle), mode="r:gz") as dataset_archive:
+            assert "runpod_cli/datasets/staging.py" in dataset_archive.getnames()
         (package_root / "runpod_cli/__init__.py").touch()
         (package_root / "runpod_cli/runs/__init__.py").touch()
         (package_root / "runpod_cli/storage/__init__.py").touch()
     compile(POD_BOOTSTRAP, "pod_bootstrap.py", "exec")
     subprocess.run([sys.executable, "-c", "import runpod_cli.runs.pod_runner"], cwd=package_root, check=True)
+
+
+def test_submission_adds_optional_dataset_manifest_to_pod_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attach R2 transfers only when the caller selects a dataset."""
+    # GIVEN an experiment selecting one private R2 object
+    source = tmp_path / "project.tar.gz"
+    bootstrap = tmp_path / "runpod_bootstrap.sh"
+    source.touch()
+    bootstrap.touch()
+    config = tmp_path / "experiment.yaml"
+    config.write_text("steps: 2\n", encoding="utf-8")
+    options = SubmissionOptions(tmp_path, source, bootstrap, "image@sha256:" + "a" * 64, "gpu", 50, "trial", config)
+
+    storage = _SubmissionStorage()
+    created: list[dict[str, object]] = []
+
+    def create(_client: object, **kwargs: object) -> str:
+        created.append(kwargs)
+        return "pod-1"
+
+    monkeypatch.setattr("runpod_cli.runs.service.create_run_pod", create)
+
+    # WHEN the run is submitted
+    with httpx.Client() as client:
+        _run_id, pod_id = submit_run(
+            cast("StorageProvider", storage),
+            client,
+            options,
+            api_key="key",
+            max_runtime_seconds=600,
+            dataset=R2Dataset.from_settings(
+                DatasetSettings(prefix="datasets", selector="v1/data.bin"), cast("StorageProvider", storage)
+            ),
+        )
+
+    # THEN dataset metadata stays out of ordinary run records and reaches only the Pod config
+    record = json.loads(storage.writes["runs/run-1/request.json"])
+    transfer = json.loads(storage.writes["runs/run-1/dataset.json"])
+    assert pod_id == "pod-1"
+    assert "dataset" not in record
+    assert transfer == [{"url": "https://example.invalid/get_object/datasets/v1/data.bin", "path": "v1/data.bin"}]
+    args = created[0]["args"]
+    assert isinstance(args, str)
+    pod_config = json.loads(base64.b64decode(args.split()[-1]))
+    assert pod_config["dataset_manifest_url"] == "https://example.invalid/get_object/runs/run-1/dataset.json"
+    assert created[0]["disk_gb"] == 50  # ruff: ignore[magic-value-comparison] - default disk size is part of the payload.
 
 
 def test_result_archive_keeps_run_metadata_and_outputs(tmp_path: Path) -> None:
