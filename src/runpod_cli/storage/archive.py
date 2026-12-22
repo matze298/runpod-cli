@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
 
 
-def package_run_inputs(source_archive: Path, bootstrap_script: Path) -> bytes:
+def package_run_inputs(
+    source_archive: Path, bootstrap_script: Path, experiment_config_path: Path | None = None
+) -> bytes:
     """Package the project, bootstrap, and the runner's small Python package.
 
     Returns:
@@ -26,6 +28,8 @@ def package_run_inputs(source_archive: Path, bootstrap_script: Path) -> bytes:
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         archive.add(source_archive, arcname="project.tar.gz")
         archive.add(bootstrap_script, arcname="bootstrap.sh")
+        if experiment_config_path is not None:
+            archive.add(experiment_config_path, arcname="experiment.yaml")
         package_root = Path(__file__).parents[1]
         archive.add(package_root / "__init__.py", arcname="runpod_cli/__init__.py")
         archive.add(package_root / "runs/__init__.py", arcname="runpod_cli/runs/__init__.py")

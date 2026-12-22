@@ -8,15 +8,18 @@ import http.client
 import json
 import os
 import selectors
+import shutil
 import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the runner must execute the user's bootstrap.
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 from typing import IO, cast
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 from runpod_cli.storage.archive import MAX_SINGLE_UPLOAD_BYTES, extract_archive_safely, write_result_archive
 
@@ -25,6 +28,7 @@ UPLOAD_TIMEOUT_SECONDS = 300
 SELECT_TIMEOUT_SECONDS = 1
 CHUNK_SIZE = 1024 * 1024
 HTTP_SUCCESS_LIMIT = 300
+DATASET_WORKERS = 4
 
 
 def put_file(url: str, path: Path) -> None:
@@ -64,12 +68,13 @@ def put_file(url: str, path: Path) -> None:
     raise RuntimeError(msg) from failure
 
 
-def run_bootstrap(
+def run_bootstrap(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - streams and enforces the process lifetime.
     project: Path,
     bootstrap: Path,
     stdout_path: Path,
     stderr_path: Path,
     max_runtime_seconds: int,
+    environment: dict[str, str] | None = None,
 ) -> tuple[int, bool]:
     """Run the bootstrap, forward both streams, and enforce its runtime limit.
 
@@ -83,6 +88,7 @@ def run_bootstrap(
         process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - runs the user-provided bootstrap inside their Pod.
             ["/bin/sh", str(bootstrap)],
             cwd=project,
+            env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
@@ -126,7 +132,112 @@ def run_bootstrap(
         return process.wait(), timed_out
 
 
-def run(config: dict[str, object], input_bundle: Path) -> int:
+def _dataset_target(root: Path, relative_path: object) -> Path:
+    """Resolve one manifest path beneath the staging root.
+
+    Returns:
+        A path contained by the staging root.
+
+    Raises:
+        TypeError: The manifest path is not a string or contains a backslash.
+        ValueError: The manifest path is invalid or escapes the staging root.
+    """
+    if not isinstance(relative_path, str) or not relative_path or "\\" in relative_path:
+        msg = "dataset manifest contains an invalid relative path"
+        raise TypeError(msg)
+    relative = Path(relative_path)
+    if (
+        relative.is_absolute()
+        or ".." in relative.parts
+        or "." in relative.parts
+        or "//" in relative_path
+        or relative_path.startswith("/")
+    ):
+        msg = "dataset manifest contains an unsafe relative path"
+        raise ValueError(msg)
+    target = root.joinpath(relative)
+    if not target.resolve().is_relative_to(root.resolve()):
+        msg = "dataset manifest path escapes staging directory"
+        raise ValueError(msg)
+    return target
+
+
+def _download_dataset_object(item: object, destination: Path, timeout: int) -> int:
+    if not isinstance(item, dict):
+        msg = "dataset manifest contains an invalid object"
+        raise TypeError(msg)
+    url, size, etag = item.get("url"), item.get("size"), item.get("etag")
+    if not isinstance(url, str) or urlsplit(url).scheme != "https" or type(size) is not int or size < 0:
+        msg = "dataset manifest contains invalid transfer metadata"
+        raise TypeError(msg)
+    if not isinstance(etag, str):
+        msg = "dataset manifest contains invalid transfer metadata"
+        raise TypeError(msg)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".partial")
+    request = Request(url, headers={"If-Match": etag})  # ruff: ignore[suspicious-url-open-usage] - URL was validated as HTTPS.
+    received = 0
+    try:  # ruff: ignore[too-many-statements-in-try-clause] - one streamed transfer owns cleanup and size validation.
+        with urlopen(request, timeout=timeout) as response, temporary.open("wb") as stream:  # ruff: ignore[suspicious-url-open-usage] - URL scheme is checked as HTTPS above.
+            if response.status >= HTTP_SUCCESS_LIMIT:
+                msg = f"dataset download failed with HTTP {response.status}"
+                raise RuntimeError(msg)  # ruff: ignore[raise-within-try] - abort this streamed response and remove its partial file.
+            while chunk := response.read(CHUNK_SIZE):
+                stream.write(chunk)
+                received += len(chunk)
+        if received != size:
+            msg = "dataset download size did not match its manifest"
+            raise RuntimeError(msg)  # ruff: ignore[raise-within-try] - reject partial data before publishing the file.
+        Path(temporary).replace(destination)
+    except Exception:
+        with suppress(OSError):
+            temporary.unlink()
+        raise
+    return received
+
+
+def stage_dataset(manifest_url: str, destination: Path, timeout: int) -> Path:
+    """Download a fixed, verified object manifest to a local directory.
+
+    Returns:
+        The directory containing the complete dataset.
+
+    Raises:
+        ValueError: The manifest is invalid or does not fit available disk space.
+    """
+    if urlsplit(manifest_url).scheme != "https":
+        msg = "dataset manifest URL must use HTTPS"
+        raise ValueError(msg)
+    with urlopen(manifest_url, timeout=min(30, timeout)) as response:  # ruff: ignore[suspicious-url-open-usage] - caller validates a presigned HTTPS URL.
+        manifest: object = json.loads(response.read())
+    if not isinstance(manifest, list) or not manifest:
+        msg = "dataset manifest is empty or invalid"
+        raise ValueError(msg)
+    targets = [_dataset_target(destination, item.get("path") if isinstance(item, dict) else None) for item in manifest]
+    if len(set(targets)) != len(targets):
+        msg = "dataset manifest contains conflicting paths"
+        raise ValueError(msg)
+    for target in targets:
+        if any(other != target and other.is_relative_to(target) for other in targets):
+            msg = "dataset manifest contains conflicting paths"
+            raise ValueError(msg)
+    expected = sum(item.get("size", -1) for item in manifest if isinstance(item, dict))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if expected < 0 or shutil.disk_usage(destination.parent).free < expected:
+        msg = "dataset does not fit available container disk space"
+        raise ValueError(msg)
+    destination.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(max_workers=DATASET_WORKERS) as executor:
+        list(
+            executor.map(
+                lambda pair: _download_dataset_object(pair[0], pair[1], min(300, timeout)),
+                zip(manifest, targets, strict=True),
+            )
+        )
+    return destination
+
+
+def run(config: dict[str, object], input_bundle: Path) -> int:  # ruff: ignore[too-many-locals] - the runner owns one complete temporary lifecycle.
     """Run the project bootstrap, capture logs, and upload outputs.
 
     Returns:
@@ -134,6 +245,7 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
 
     Raises:
         TypeError: The launch configuration has an invalid runtime value.
+        TimeoutError: Dataset staging consumes the configured runtime.
         RuntimeError: The result archive is too large or upload fails.
     """
     with tempfile.TemporaryDirectory(prefix="runpod-cli-") as temp_name:
@@ -149,13 +261,32 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
         if not isinstance(runtime, int):
             msg = "invalid runtime in launch configuration"
             raise TypeError(msg)
-        code, timed_out = run_bootstrap(
-            project,
-            root / "bootstrap.sh",
-            stdout_path,
-            stderr_path,
-            runtime,
-        )
+        environment = os.environ.copy()
+        if config.get("has_experiment_config") is True:
+            environment["RUNPOD_EXPERIMENT_CONFIG"] = str(root / "experiment.yaml")
+        dataset_manifest_url = config.get("dataset_manifest_url")
+        if isinstance(dataset_manifest_url, str):
+            dataset_path = Path("/runpod-datasets") / str(config["run_id"])
+            started_at = time.monotonic()
+            try:
+                environment["RUNPOD_DATASET_PATH"] = str(stage_dataset(dataset_manifest_url, dataset_path, runtime))
+                remaining = runtime - int(time.monotonic() - started_at)
+                if remaining <= 0:
+                    msg_0 = "dataset staging exceeded the workload runtime"
+                    raise TimeoutError(msg_0)
+            except (OSError, RuntimeError, TypeError, ValueError) as error:
+                with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
+                    del stdout
+                    stderr.write(f"Dataset staging failed: {type(error).__name__}.\n".encode())
+                code, timed_out = 1, False
+            else:
+                code, timed_out = run_bootstrap(
+                    project, root / "bootstrap.sh", stdout_path, stderr_path, remaining, environment
+                )
+        else:
+            code, timed_out = run_bootstrap(
+                project, root / "bootstrap.sh", stdout_path, stderr_path, runtime, environment
+            )
         # Keep the manifest small; logs and workload files are the useful payload.
         manifest = {
             "run_id": config["run_id"],
@@ -163,6 +294,9 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
             "timed_out": timed_out,
             "finished_at": dt.datetime.now(dt.UTC).isoformat(),
         }
+        for key in ("experiment_name", "experiment_config_sha256", "dataset"):
+            if key in config:
+                manifest[key] = config[key]
         result = write_result_archive(root, output, manifest)
         if result.stat().st_size > MAX_SINGLE_UPLOAD_BYTES:
             msg = "result archive exceeds R2's 4.995 GiB single-upload limit"

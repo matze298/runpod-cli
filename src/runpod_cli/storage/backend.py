@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
@@ -10,6 +11,16 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 RUN_PREFIX = "runs/"
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetObject:
+    """One fixed object selected for a dataset transfer."""
+
+    key: str
+    relative_path: str
+    size: int
+    etag: str
 
 
 class RunStorage:
@@ -109,6 +120,104 @@ class RunStorage:
             )
         except Exception as error:
             message = f"Could not create temporary access for run object {key}."
+            raise SubmissionRuntimeError(message) from error
+
+    def select_dataset(self, selector: str, allowed_prefix: str) -> list[DatasetObject]:  # ruff: ignore[complex-structure] - exact and prefix selections share boundary validation.
+        """Resolve an exact object or all objects under a trailing-slash prefix.
+
+        Returns:
+            Objects with paths relative to the selected dataset root.
+
+        Raises:
+            SubmissionError: Selection is empty or escapes the allowed prefix.
+            SubmissionRuntimeError: R2 metadata cannot be read.
+        """
+        if (
+            not allowed_prefix
+            or not allowed_prefix.endswith("/")
+            or allowed_prefix.startswith(RUN_PREFIX)
+            or ".." in allowed_prefix.split("/")
+            or selector.startswith("/")
+        ):
+            msg = "R2_DATASET_PREFIX must end in / and dataset keys must be relative."
+            raise SubmissionError(msg)
+        if ".." in selector.split("/") or selector.startswith("runs/") or "\\" in selector:
+            msg = "Dataset selection must stay within R2_DATASET_PREFIX and outside runs/."
+            raise SubmissionError(msg)
+        key = allowed_prefix + selector
+        if not key.startswith(allowed_prefix) or key.startswith(RUN_PREFIX):
+            msg = "Dataset selection must stay within R2_DATASET_PREFIX and outside runs/."
+            raise SubmissionError(msg)
+        try:  # ruff: ignore[too-many-statements-in-try-clause] - listing or HEAD metadata errors become one sanitized input error.
+            if selector.endswith("/"):
+                paginator = self.client.get_paginator("list_objects_v2")  # type: ignore[attr-defined]
+                pages = paginator.paginate(Bucket=self.bucket, Prefix=key)
+                objects = [
+                    item
+                    for page in pages
+                    for item in page.get("Contents", [])
+                    if item.get("Key") != key and not str(item.get("Key", "")).endswith("/")
+                ]
+            else:
+                head = self.client.head_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
+                objects = [{"Key": key, "Size": head.get("ContentLength"), "ETag": head.get("ETag")}]
+        except Exception as error:
+            message = "Could not inspect selected R2 dataset."
+            raise SubmissionRuntimeError(message) from error
+        if not objects:
+            msg = "Dataset selection did not match any files."
+            raise SubmissionError(msg)
+        result: list[DatasetObject] = []
+        relative_prefix = key if selector.endswith("/") else allowed_prefix
+        for item in objects:
+            object_key = item.get("Key")
+            size = item.get("Size")
+            etag = item.get("ETag")
+            if (
+                not isinstance(object_key, str)
+                or not object_key.startswith(allowed_prefix)
+                or object_key.startswith(RUN_PREFIX)
+            ):
+                msg = "Selected R2 object escaped R2_DATASET_PREFIX."
+                raise SubmissionError(msg)
+            relative = object_key[len(relative_prefix) :]
+            path_parts = relative.split("/")
+            invalid_path = (
+                not relative
+                or relative.startswith("/")
+                or ".." in path_parts
+                or "." in path_parts
+                or "" in path_parts
+                or "\\" in relative
+            )
+            if invalid_path:
+                msg = "Selected R2 object has an unsafe relative path."
+                raise SubmissionError(msg)
+            if not isinstance(size, int) or size < 0 or not isinstance(etag, str):
+                msg = "Selected R2 object is missing size or ETag metadata."
+                raise SubmissionError(msg)
+            result.append(DatasetObject(object_key, relative, size, etag))
+        return sorted(result, key=lambda value: value.relative_path)
+
+    def presign_dataset(self, key: str, *, expires_seconds: int) -> str:
+        """Create a temporary GET URL for a previously validated dataset key.
+
+        Returns:
+            A URL scoped to one object and GET operation.
+
+        Raises:
+            SubmissionRuntimeError: URL signing failed.
+        """
+        try:
+            return str(
+                self.client.generate_presigned_url(  # type: ignore[attr-defined]
+                    "get_object",
+                    Params={"Bucket": self.bucket, "Key": key},
+                    ExpiresIn=expires_seconds,
+                )
+            )
+        except Exception as error:
+            message = "Could not create temporary access for selected dataset object."
             raise SubmissionRuntimeError(message) from error
 
     def delete_run(self, run_id: str) -> int:

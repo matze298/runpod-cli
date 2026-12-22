@@ -6,16 +6,21 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - package import
 import sys
 import tarfile
 from pathlib import Path
+from typing import cast
 
+import httpx
 import pytest
 
+from runpod_cli.options import SubmissionOptions
 from runpod_cli.runs.pod_launcher import POD_BOOTSTRAP
 from runpod_cli.runs.pod_runner import run_bootstrap
+from runpod_cli.runs.service import submit_run
 from runpod_cli.storage.archive import (
     extract_result_archive,
     package_run_inputs,
     write_result_archive,
 )
+from runpod_cli.storage.backend import DatasetObject, RunStorage
 
 
 def _archive(run_id: str, *, name: str = "outputs/model.bin") -> bytes:
@@ -64,6 +69,81 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
         (package_root / "runpod_cli/storage/__init__.py").touch()
     compile(POD_BOOTSTRAP, "pod_bootstrap.py", "exec")
     subprocess.run([sys.executable, "-c", "import runpod_cli.runs.pod_runner"], cwd=package_root, check=True)
+
+
+def test_submission_stores_fixed_dataset_manifest_and_records_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Store signed transfers separately from dataset identity."""
+    # GIVEN an experiment selecting one private R2 object
+    source = tmp_path / "project.tar.gz"
+    bootstrap = tmp_path / "runpod_bootstrap.sh"
+    source.touch()
+    bootstrap.touch()
+    config = tmp_path / "experiment.yaml"
+    config.write_text("steps: 2\n", encoding="utf-8")
+    options = SubmissionOptions(
+        tmp_path,
+        source,
+        bootstrap,
+        "image@sha256:" + "a" * 64,
+        "gpu",
+        50,
+        "trial",
+        config,
+        "v1/data.bin",
+        "datasets/",
+    )
+
+    class Storage:
+        def __init__(self) -> None:
+            self.writes: dict[str, bytes] = {}
+
+        @staticmethod
+        def run_prefix(_run_id: str) -> str:
+            return "runs/run-1/"
+
+        @staticmethod
+        def select_dataset(*_: str) -> list[DatasetObject]:
+            return [DatasetObject("datasets/v1/data.bin", "v1/data.bin", 2, '"etag"')]
+
+        def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
+            del content_type
+            self.writes[key] = data
+
+        @staticmethod
+        def presign(_key: str, *, operation: str, expires_seconds: int) -> str:
+            del operation, expires_seconds
+            return "https://example.invalid/signed"
+
+        @staticmethod
+        def presign_dataset(_key: str, *, expires_seconds: int) -> str:
+            del expires_seconds
+            return "https://example.invalid/data"
+
+    storage = Storage()
+    created: list[dict[str, object]] = []
+
+    def create(_client: object, **kwargs: object) -> str:
+        created.append(kwargs)
+        return "pod-1"
+
+    monkeypatch.setattr("runpod_cli.runs.service.create_run_pod", create)
+
+    # WHEN the run is submitted
+    with httpx.Client() as client:
+        _run_id, pod_id = submit_run(
+            cast("RunStorage", storage), client, options, api_key="key", max_runtime_seconds=600
+        )
+
+    # THEN the signed transfer manifest is separate from durable dataset identity
+    record = json.loads(storage.writes["runs/run-1/request.json"])
+    transfer = json.loads(storage.writes["runs/run-1/dataset.json"])
+    assert pod_id == "pod-1"
+    assert record["dataset"][0]["etag"] == '"etag"'
+    assert transfer[0]["url"] == "https://example.invalid/data"
+    assert "url" not in record["dataset"][0]
+    assert created[0]["disk_gb"] == 50  # ruff: ignore[magic-value-comparison] - default disk size is part of the payload.
 
 
 def test_result_archive_keeps_run_metadata_and_outputs(tmp_path: Path) -> None:
