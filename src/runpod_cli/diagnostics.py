@@ -31,6 +31,7 @@ def check_configuration(
     gpu = env.get("RUNPOD_GPU_TYPE", "").strip()
     image = env.get("RUNPOD_IMAGE", "")
     experiment_error: str | None = None
+    dataset_prefix_error: str | None = None
     if experiment is not None:
         try:
             resolved = load_experiment(
@@ -41,6 +42,8 @@ def check_configuration(
             )
             gpu = resolved.gpu_type_id
             image = resolved.image_ref
+            if resolved.dataset is not None and not env.get("R2_DATASET_PREFIX", "").strip():
+                dataset_prefix_error = "Set R2_DATASET_PREFIX for this experiment's private dataset."
         except SubmissionInputError as error:
             experiment_error = str(error)
     storage_configured = all(
@@ -60,6 +63,8 @@ def check_configuration(
     }
     if experiment is not None:
         checks["Experiment"] = experiment_error
+        if dataset_prefix_error is not None:
+            checks["Dataset prefix"] = dataset_prefix_error
     if not key:
         return checks
 

@@ -79,6 +79,8 @@ def submit_command(
             container_disk_gb=disk_gb,
             experiment=experiment,
             experiment_config_path=resolved.config_path if resolved is not None else None,
+            dataset_selector=resolved.dataset if resolved is not None else None,
+            dataset_prefix=env.get("R2_DATASET_PREFIX"),
         ) as options:
             _submit_and_watch(
                 storage,

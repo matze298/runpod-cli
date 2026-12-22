@@ -33,6 +33,7 @@ runpod-cli --help
 | `R2_ACCESS_KEY_ID` | — | required |
 | `R2_SECRET_ACCESS_KEY` | — | required |
 | `R2_BUCKET` | — | required |
+| `R2_DATASET_PREFIX` | — | required only for experiment datasets |
 
 ### API key permissions
 
@@ -94,6 +95,7 @@ defaults:
   gpu: NVIDIA RTX A4000
   container_disk_gb: 50
   max_runtime_minutes: 360
+  # dataset: nfl/v1/train.parquet
 experiments:
   baseline:
     config: experiments/baseline.yaml
@@ -101,6 +103,8 @@ experiments:
     config: experiments/baseline.yaml
     container_disk_gb: 100
 ```
+
+`dataset` selects files under the local `R2_DATASET_PREFIX` in the configured private bucket. An exact object key downloads one file. A key ending in `/` downloads all nested files and keeps their paths relative to that prefix. For example, `nfl/v1/train.parquet` selects one object, while `nfl/v1/` selects the directory contents. Downloads are staged on the Pod before bootstrap, with `RUNPOD_DATASET_PATH` pointing to the local file or directory. The CLI snapshots the selected keys and ETags for the run, so use immutable, versioned dataset prefixes when repeating experiments.
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 

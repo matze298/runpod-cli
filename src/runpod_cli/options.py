@@ -46,3 +46,5 @@ class SubmissionOptions:
     container_disk_gb: int = 50
     experiment: str | None = None
     experiment_config_path: Path | None = None
+    dataset_selector: str | None = None
+    dataset_prefix: str | None = None

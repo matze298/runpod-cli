@@ -27,6 +27,7 @@ class ExperimentConfig(BaseModel):
     gpu_type_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(alias="gpu")
     container_disk_gb: int = Field(default=50, ge=1)
     max_runtime_minutes: int = Field(default=360, ge=1)
+    dataset: str | None = None
 
 
 def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI and environment values for profile resolution.
