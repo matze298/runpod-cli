@@ -57,3 +57,16 @@ def test_load_experiment_rejects_config_path_outside_project(tmp_path: Path) -> 
     # THEN its config path is rejected
     with pytest.raises(SubmissionInputError, match="inside the project"):
         load_experiment(project, "trial")
+
+
+def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
+    """Reject resource values that cannot be used to create a Pod."""
+    # GIVEN a profile with an invalid disk size
+    (tmp_path / "runpod.yaml").write_text(
+        "defaults: {}\nexperiments:\n  trial:\n    config: config.yaml\n    container_disk_gb: 0\n", encoding="utf-8"
+    )
+
+    # WHEN the profile is loaded
+    # THEN the invalid resource setting becomes a submission input error
+    with pytest.raises(SubmissionInputError):
+        load_experiment(tmp_path, "trial")
