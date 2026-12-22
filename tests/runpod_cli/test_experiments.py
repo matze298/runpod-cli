@@ -65,3 +65,65 @@ def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
     # THEN Pydantic reports the invalid resource setting
     with pytest.raises(ValidationError):
         load_experiment(tmp_path, "trial", {})
+
+
+@pytest.mark.parametrize(
+    ("registry", "env_registry", "expected_gpu"),
+    [
+        (None, None, "default"),
+        (None, "configs/env.yaml", "environment"),
+        ("configs/cli.yaml", "configs/env.yaml", "explicit"),
+    ],
+)
+def test_load_experiment_selects_registry(
+    tmp_path: Path, registry: str | None, env_registry: str | None, expected_gpu: str
+) -> None:
+    """Choose the explicit registry, environment registry, or project default."""
+    # GIVEN three registries and one project-relative training config
+    (tmp_path / "configs").mkdir()
+    training = tmp_path / "training.yaml"
+    training.touch()
+    for path, gpu in (
+        ("runpod.yaml", "default"),
+        ("configs/env.yaml", "environment"),
+        ("configs/cli.yaml", "explicit"),
+    ):
+        (tmp_path / path).write_text(
+            f"defaults:\n  gpu: {gpu}\nexperiments:\n  trial:\n    config: training.yaml\n",
+            encoding="utf-8",
+        )
+    env = {"RUNPOD_IMAGE": "image@sha256:" + "a" * 64}
+    if env_registry is not None:
+        env["RUNPOD_CONFIG"] = env_registry
+
+    # WHEN loading the profile
+    experiment = load_experiment(tmp_path, "trial", env, registry_path=Path(registry) if registry else None)
+
+    # THEN precedence is respected and training paths remain project-relative
+    assert experiment.gpu_type_id == expected_gpu
+    assert experiment.config_path == training
+
+
+def test_load_experiment_rejects_missing_registry(tmp_path: Path) -> None:
+    """An explicit missing registry must not silently fall back."""
+    # GIVEN an existing default and a missing override
+    (tmp_path / "runpod.yaml").touch()
+
+    # WHEN the explicit registry is selected
+    # THEN the missing file is reported
+    with pytest.raises(SubmissionInputError, match=r"missing\.yaml"):
+        load_experiment(tmp_path, "trial", {}, registry_path=Path("missing.yaml"))
+
+
+def test_load_experiment_rejects_registry_outside_project(tmp_path: Path) -> None:
+    """Keep the experiment registry within the project too."""
+    # GIVEN an existing registry outside the project
+    project = tmp_path / "project"
+    project.mkdir()
+    registry = tmp_path / "outside.yaml"
+    registry.touch()
+
+    # WHEN the outside registry is selected
+    # THEN its path is rejected
+    with pytest.raises(SubmissionInputError, match="inside the project"):
+        load_experiment(project, "trial", {}, registry_path=registry)

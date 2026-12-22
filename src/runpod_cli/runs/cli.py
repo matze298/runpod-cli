@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 def submit_command(
     context: typer.Context,
     project_dir: Annotated[Path, typer.Option(file_okay=False, help="Project directory to package.")] = Path(),
-    experiment: Annotated[str | None, typer.Option(help="Named experiment from project runpod.yaml.")] = None,
+    experiment: Annotated[str | None, typer.Option(help="Named experiment from project configuration.")] = None,
+    config: Annotated[Path | None, typer.Option(help="Registry path (default: RUNPOD_CONFIG or runpod.yaml).")] = None,
     image: Annotated[str | None, typer.Option(help="Digest-pinned container image.")] = None,
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID.")] = None,
     max_runtime_minutes: Annotated[
@@ -55,6 +56,7 @@ def submit_command(
                 project_dir,
                 experiment,
                 env,
+                registry_path=config,
                 image=image,
                 gpu_type=gpu_type,
                 container_disk_gb=container_disk_gb,

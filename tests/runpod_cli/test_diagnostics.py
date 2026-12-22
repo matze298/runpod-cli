@@ -39,3 +39,27 @@ def test_doctor_checks_remote_configuration(tmp_path: Path) -> None:
     assert checks["GPU catalog"] is None
     assert checks["R2 storage"] is None
     assert calls == ["GET"] * 2
+
+
+def test_doctor_uses_selected_registry(tmp_path: Path) -> None:
+    """Diagnostics resolve the same registry as submission."""
+    # GIVEN a custom registry and an invalid environment fallback
+    (tmp_path / "training.yaml").touch()
+    (tmp_path / "custom.yaml").write_text(
+        "defaults:\n  image: image@sha256:" + "a" * 64 + "\n  gpu: gpu-profile\n"
+        "experiments:\n  trial:\n    config: training.yaml\n",
+        encoding="utf-8",
+    )
+    env = {"RUNPOD_CONFIG": "missing.yaml"}
+
+    # WHEN checking a profile with and without the explicit registry
+    with httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(500))) as client:
+        checks = check_configuration(tmp_path, env, client, experiment="trial", registry_path=Path("custom.yaml"))
+        missing = check_configuration(tmp_path, env, client, experiment="trial")
+
+    # THEN the explicit registry supplies settings and the missing registry is reported
+    assert checks["Experiment"] is None
+    assert checks["Image"] is None
+    assert checks["GPU type"] is None
+    assert missing["Experiment"] is not None
+    assert "missing.yaml" in missing["Experiment"]

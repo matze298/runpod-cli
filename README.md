@@ -104,7 +104,14 @@ experiments:
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 
-The CLI reads experiment profiles from `runpod.yaml` in the project root. The hello-world profile points to `experiments/hello-world.yaml`, where the workload selects its output marker filename.
+Both `submit --experiment` and `doctor --experiment` select the experiment registry in this order: `--config PATH`, `RUNPOD_CONFIG` (including from the local dotenv file), then `runpod.yaml`. Relative registry paths and the training paths inside the registry are resolved against `--project-dir`, not the registry's directory. Absolute paths are allowed if they remain inside the project. A missing selected registry is an error; the CLI does not fall back.
+
+```bash
+runpod-cli submit --project-dir . --config configs/experiments.yaml --experiment baseline
+RUNPOD_CONFIG=configs/experiments.yaml runpod-cli doctor --project-dir . --experiment baseline
+```
+
+The hello-world profile points to `experiments/hello-world.yaml`, where the workload selects its output marker filename.
 
 ### Hello-world example
 

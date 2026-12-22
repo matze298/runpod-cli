@@ -69,3 +69,27 @@ def test_main_preserves_submission_error_traceback(monkeypatch: pytest.MonkeyPat
         cli_module.main()
 
     # THEN the original exception escapes without conversion to a Typer exit
+
+
+def test_doctor_accepts_registry_option(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass the selected registry to diagnostics."""
+    # GIVEN a mocked diagnostic boundary
+    selected: list[Path | None] = []
+
+    def check_configuration(
+        _project_dir: Path, _env: object, _client: object, *, experiment: str | None, registry_path: Path | None
+    ) -> dict[str, str | None]:
+        assert experiment == "trial"
+        selected.append(registry_path)
+        return {"Experiment": None}
+
+    monkeypatch.setattr(cli_module, "check_configuration", check_configuration)
+
+    # WHEN an explicit custom registry is passed to doctor
+    result = CliRunner().invoke(
+        app, ["doctor", "--project-dir", str(tmp_path), "--experiment", "trial", "--config", "configs/custom.yaml"]
+    )
+
+    # THEN the diagnostic receives the selected path
+    assert result.exit_code == 0
+    assert selected == [Path("configs/custom.yaml")]

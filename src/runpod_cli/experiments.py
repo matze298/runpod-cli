@@ -1,8 +1,8 @@
-"""Load named experiment settings from a project ``runpod.yaml`` file."""
+"""Load named experiment settings from a project YAML registry."""
 
 from __future__ import annotations
 
-from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] - Pydantic needs this annotation at runtime.
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import yaml
@@ -34,6 +34,7 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
     experiment: str,
     environment: Mapping[str, str],
     *,
+    registry_path: Path | None = None,
     image: str | None = None,
     gpu_type: str | None = None,
     container_disk_gb: int | None = None,
@@ -48,7 +49,12 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
         SubmissionInputError: The project config or selected training config is invalid.
     """
     project_root = project_dir.resolve()
-    document = yaml.safe_load((project_root / "runpod.yaml").read_text(encoding="utf-8"))
+    registry = registry_path if registry_path is not None else Path(environment.get("RUNPOD_CONFIG") or "runpod.yaml")
+    registry = (project_root / registry).resolve()
+    if not registry.is_relative_to(project_root) or not registry.is_file():
+        msg = f"Experiment registry must be a file inside the project: {registry}"
+        raise SubmissionInputError(msg)
+    document = yaml.safe_load(registry.read_text(encoding="utf-8"))
 
     settings = document.get("defaults", {}) | document.get("experiments", {}).get(experiment, {})
     settings.update(
