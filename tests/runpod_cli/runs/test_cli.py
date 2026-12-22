@@ -66,6 +66,8 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
             "gpu-override",
             "--max-runtime-minutes",
             "7",
+            "--container-disk-gb",
+            "90",
         ],
         obj=api_environment,
     )
@@ -77,6 +79,63 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     assert options.project_dir == project
     assert options.bootstrap_script_path == bootstrap
     assert options.gpu_type_id == "gpu-override"
+    assert options.container_disk_gb == 90  # ruff: ignore[magic-value-comparison] - explicit disk option under test.
     assert api_key == "test-key"
     assert runtime_seconds == 7 * 60
     assert "Submitted detached run run-1" in result.output
+
+
+def test_submit_named_experiment_applies_profile_and_cli_disk_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve project profiles and apply the command-line disk override."""
+    # GIVEN a project with an experiment config and a mocked Runpod boundary
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").touch()
+    (project / "runpod_bootstrap.sh").touch()
+    (project / "experiments").mkdir()
+    experiment_config = project / "experiments" / "trial.yaml"
+    experiment_config.write_text("steps: 3\n", encoding="utf-8")
+    (project / "runpod.yaml").write_text(
+        "defaults:\n  image: image@sha256:" + "a" * 64 + "\n  gpu: gpu-profile\n"
+        "experiments:\n  trial:\n    config: experiments/trial.yaml\n    container_disk_gb: 80\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(runs_cli.R2Storage, "from_environment", classmethod(lambda _cls, _env=None: object()))
+
+    def build_archive(_source: Path, destination: Path) -> Path:
+        destination.touch()
+        return destination
+
+    monkeypatch.setattr(common_submission, "build_source_archive", build_archive)
+    submitted: list[tuple[SubmissionOptions, int]] = []
+
+    def submit_run(
+        _storage: object,
+        _client: httpx.Client,
+        options: SubmissionOptions,
+        *,
+        api_key: str,
+        max_runtime_seconds: int,
+    ) -> tuple[str, str]:
+        del api_key
+        submitted.append((options, max_runtime_seconds))
+        return "run-1", "pod-1"
+
+    monkeypatch.setattr(runs_cli, "submit_run", submit_run)
+
+    # WHEN the profile is submitted with a disk override
+    result = CliRunner().invoke(
+        app,
+        ["submit", "--project-dir", str(project), "--experiment", "trial", "--container-disk-gb", "91"],
+        obj={"RUNPOD_API_KEY": "key"},
+    )
+
+    # THEN profile settings and explicit disk size reach submission
+    assert result.exit_code == 0
+    options, runtime_seconds = submitted[0]
+    assert options.gpu_type_id == "gpu-profile"
+    assert options.container_disk_gb == 91  # ruff: ignore[magic-value-comparison] - explicit disk override under test.
+    assert options.experiment_config_path == experiment_config
+    assert runtime_seconds == 360 * 60

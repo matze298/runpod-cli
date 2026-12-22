@@ -10,6 +10,8 @@ dependencies = [
   "rich",
   "python-dotenv",
   "pathspec>=1.1.1",
+  "pydantic>=2.0",
+  "PyYAML>=6.0.2",
 ]
 
 [dependency-groups]

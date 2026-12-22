@@ -64,12 +64,13 @@ def put_file(url: str, path: Path) -> None:
     raise RuntimeError(msg) from failure
 
 
-def run_bootstrap(
+def run_bootstrap(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - streams and enforces the process lifetime.
     project: Path,
     bootstrap: Path,
     stdout_path: Path,
     stderr_path: Path,
     max_runtime_seconds: int,
+    environment: dict[str, str] | None = None,
 ) -> tuple[int, bool]:
     """Run the bootstrap, forward both streams, and enforce its runtime limit.
 
@@ -83,6 +84,7 @@ def run_bootstrap(
         process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - runs the user-provided bootstrap inside their Pod.
             ["/bin/sh", str(bootstrap)],
             cwd=project,
+            env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
@@ -149,12 +151,16 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
         if not isinstance(runtime, int):
             msg = "invalid runtime in launch configuration"
             raise TypeError(msg)
+        environment = os.environ.copy()
+        if config.get("has_experiment_config") is True:
+            environment["RUNPOD_EXPERIMENT_CONFIG"] = str(root / "experiment.yaml")
         code, timed_out = run_bootstrap(
             project,
             root / "bootstrap.sh",
             stdout_path,
             stderr_path,
             runtime,
+            environment,
         )
         # Keep the manifest small; logs and workload files are the useful payload.
         manifest = {

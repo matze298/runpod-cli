@@ -56,7 +56,8 @@ The hello-world bootstrap passes an explicit interpreter to uv: `UV_PYTHON` take
 
 ```bash
 runpod-cli submit --project-dir /path/to/project --max-runtime-minutes 360
-runpod-cli submit --project-dir /path/to/project --max-runtime-minutes 360 --watch
+runpod-cli submit --project-dir /path/to/project --max-runtime-minutes 360 --container-disk-gb 100
+runpod-cli submit --project-dir /path/to/project --experiment baseline --watch
 runpod-cli runs list-stored
 runpod-cli runs status <run-id>
 runpod-cli runs download <run-id> --delete
@@ -82,6 +83,26 @@ The first backend is a private Cloudflare R2 Standard bucket, accessed through i
 Set `stopAt` during creation as a deadline fallback for hangs, with time reserved for uploads. At the deadline Runpod stops the Pod and releases its GPU. Container-disk data can be lost, while an attached Pod volume can remain and incur storage charges. Use ephemeral disk for v1 and reconcile stopped Pods during later CLI use. No always-on service is required.
 
 MLflow import is not included yet. A follow-up local `mlflow import <run-dir>` can replay flat metrics and parameters into localhost MLflow without giving the Pod access to the local tracking server. See the [implementation notes](docs/detached-runs.md) for current limits and remaining verification.
+
+## Repeatable experiments
+
+Downstream projects can commit a `runpod.yaml` beside their source. It holds shared Pod settings and named experiments that point to project-owned training configs. The CLI passes the selected config path as `RUNPOD_EXPERIMENT_CONFIG`. The bootstrap and training program own the meaning of that YAML, so the same config can be used locally.
+
+```yaml
+defaults:
+  image: runpod/base:2.1.1-ubuntu2404@sha256:c5838b70cc85d29ef1b30dce9482da51d20872767a5f92ff911d3df854b82f65
+  gpu: NVIDIA RTX A4000
+  container_disk_gb: 50
+  max_runtime_minutes: 360
+experiments:
+  baseline:
+    config: experiments/baseline.yaml
+  larger-disk:
+    config: experiments/baseline.yaml
+    container_disk_gb: 100
+```
+
+CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 
 ## Verify with hello-world
 

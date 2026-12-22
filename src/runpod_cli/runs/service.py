@@ -5,6 +5,7 @@ Shared source, image, GPU, and disk inputs come from SubmissionOptions.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -64,7 +65,9 @@ def submit_run(
         "image": options.image_ref,
         "gpu_type": options.gpu_type_id,
     }
-    input_bundle = package_run_inputs(options.source_archive_path, options.bootstrap_script_path)
+    input_bundle = package_run_inputs(
+        options.source_archive_path, options.bootstrap_script_path, options.experiment_config_path
+    )
     if len(input_bundle) > MAX_SINGLE_UPLOAD_BYTES:
         message = "Input bundle exceeds R2's 4.995 GiB single-upload limit."
         raise SubmissionError(message)
@@ -78,6 +81,10 @@ def submit_run(
         "result_url": result_url,
         "max_runtime_seconds": max_runtime_seconds,
     }
+    if options.experiment_config_path is not None:
+        config["has_experiment_config"] = True
+        config["experiment_name"] = options.experiment
+        config["experiment_config_sha256"] = hashlib.sha256(options.experiment_config_path.read_bytes()).hexdigest()
     pod_name = f"runpod-cli-{run_id}"
     now = datetime.now(UTC)
     pod_id = create_run_pod(
