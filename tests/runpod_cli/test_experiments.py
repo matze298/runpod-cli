@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from runpod_cli.errors import SubmissionInputError
 from runpod_cli.experiments import load_experiment
@@ -61,6 +62,6 @@ def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
     )
 
     # WHEN the profile is loaded
-    # THEN the invalid resource setting becomes a submission input error
-    with pytest.raises(SubmissionInputError):
+    # THEN Pydantic reports the invalid resource setting
+    with pytest.raises(ValidationError):
         load_experiment(tmp_path, "trial", {})

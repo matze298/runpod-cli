@@ -6,7 +6,7 @@ from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] - 
 from typing import TYPE_CHECKING, Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from runpod_cli.errors import SubmissionInputError
 
@@ -48,11 +48,7 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
         SubmissionInputError: The project config or selected training config is invalid.
     """
     project_root = project_dir.resolve()
-    try:
-        document = yaml.safe_load((project_root / "runpod.yaml").read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, yaml.YAMLError) as error:
-        msg = f"Could not read experiment configuration: {error}"
-        raise SubmissionInputError(msg) from error
+    document = yaml.safe_load((project_root / "runpod.yaml").read_text(encoding="utf-8"))
 
     settings = document.get("defaults", {}) | document.get("experiments", {}).get(experiment, {})
     settings.update(
@@ -65,11 +61,7 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
     if max_runtime_minutes is not None:
         settings["max_runtime_minutes"] = max_runtime_minutes
 
-    try:
-        config = ExperimentConfig.model_validate(settings)
-    except ValidationError as error:
-        msg = f"Invalid settings for experiment {experiment}: {error}"
-        raise SubmissionInputError(msg) from error
+    config = ExperimentConfig.model_validate(settings)
 
     config_path = (project_root / config.config_path).resolve()
     if not config_path.is_relative_to(project_root) or not config_path.is_file():
