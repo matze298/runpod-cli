@@ -104,6 +104,25 @@ experiments:
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 
+### Hello-world locally
+
+Run the same message and output logic directly on the development machine. Local output goes to `runpod-output/hello-world.txt`.
+
+```bash
+uv run --project . python examples/hello_world.py experiments/hello-world.yaml
+```
+
+### Hello-world on Runpod
+
+The remote path selects the same experiment from `runpod.yaml`, creates a detached GPU Pod, watches it, downloads the result and deletes stored run objects.
+
+```bash
+uv run runpod-cli submit --project-dir . --experiment hello-world --watch
+uv run runpod-cli runs download <run-id> --delete
+```
+
+For the full end-to-end shell wrapper, configure `.env.runpod` and run `bash scripts/hello_world.sh`.
+
 ## Verify with hello-world
 
 This check creates a real GPU Pod and uses R2, so it can incur compute and storage charges.
