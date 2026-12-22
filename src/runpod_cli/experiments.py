@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] - Pydantic needs this annotation at runtime.
 from typing import TYPE_CHECKING
 
 import yaml
@@ -12,7 +13,6 @@ from runpod_cli.runpod.config import validate_compute
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 
 class ExperimentConfig(BaseModel):
