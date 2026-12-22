@@ -71,32 +71,6 @@ class FakeS3:
         return "https://example.invalid/signed"
 
 
-class FakeDatasetS3:
-    """Provide object metadata for exact and prefix selections."""
-
-    @staticmethod
-    def head_object(**_: object) -> dict[str, object]:
-        """Return the fixture object metadata."""
-        return {"ContentLength": 5, "ETag": '"etag-a"'}
-
-    @staticmethod
-    def get_paginator(_operation: str) -> object:
-        """Return a paginator containing nested data and a folder marker."""
-
-        class DatasetPages:
-            @staticmethod
-            def paginate(**_: object) -> Iterator[dict[str, object]]:
-                yield {
-                    "Contents": [
-                        {"Key": "datasets/nfl/v1/train.csv", "Size": 5, "ETag": '"etag-a"'},
-                        {"Key": "datasets/nfl/v1/nested/test.csv", "Size": 7, "ETag": '"etag-b"'},
-                        {"Key": "datasets/nfl/v1/", "Size": 0, "ETag": '"marker"'},
-                    ]
-                }
-
-        return DatasetPages()
-
-
 def test_presign_targets_one_exact_run_object() -> None:
     """A Pod receives a URL scoped to the result object only."""
     client = FakeS3()
@@ -119,20 +93,6 @@ def test_list_request_keys_and_stream_download(tmp_path: Path) -> None:
     assert storage.list_request_keys() == ["runs/a1/request.json"]
     storage.download_to("runs/a1/result.tar.gz", target)
     assert target.read_bytes() == b"archive"
-
-
-def test_select_dataset_supports_exact_objects_and_recursive_prefixes() -> None:
-    """Resolve exact object and recursive prefix selectors."""
-    # GIVEN a private dataset scope with one file and a nested prefix
-    storage = RunStorage(FakeDatasetS3(), "private")
-
-    # WHEN an exact key and a trailing-slash directory prefix are selected
-    exact = storage.select_dataset("v1/train.csv", "datasets/nfl/")
-    nested = storage.select_dataset("v1/", "datasets/nfl/")
-
-    # THEN object paths remain relative and folder markers are ignored
-    assert exact[0].relative_path == "v1/train.csv"
-    assert [item.relative_path for item in nested] == ["nested/test.csv", "train.csv"]
 
 
 def test_delete_run_follows_all_pages_but_rejects_bad_ids() -> None:

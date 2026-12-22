@@ -36,8 +36,6 @@ def prepare_submission(  # ruff: ignore[too-many-parameters] - collect both work
     container_disk_gb: int = 50,
     experiment: str | None = None,
     experiment_config_path: Path | None = None,
-    dataset_selector: str | None = None,
-    dataset_prefix: str | None = None,
 ) -> Generator[SubmissionOptions, None, None]:
     """Prepare one common options object for either submission workflow.
 
@@ -67,6 +65,4 @@ def prepare_submission(  # ruff: ignore[too-many-parameters] - collect both work
             container_disk_gb=container_disk_gb,
             experiment=experiment,
             experiment_config_path=experiment_config_path,
-            dataset_selector=dataset_selector,
-            dataset_prefix=dataset_prefix,
         )

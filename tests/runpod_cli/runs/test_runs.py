@@ -1,16 +1,18 @@
 """Tests for detached submission and result archives."""
 
+import base64
 import io
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - package import smoke test runs the fixed local interpreter command.
 import sys
 import tarfile
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
 
+from runpod_cli.datasets.r2 import R2Dataset
 from runpod_cli.options import SubmissionOptions
 from runpod_cli.runs.pod_launcher import POD_BOOTSTRAP
 from runpod_cli.runs.pod_runner import run_bootstrap
@@ -20,7 +22,9 @@ from runpod_cli.storage.archive import (
     package_run_inputs,
     write_result_archive,
 )
-from runpod_cli.storage.backend import DatasetObject, RunStorage
+
+if TYPE_CHECKING:
+    from runpod_cli.storage.backend import RunStorage
 
 
 def _archive(run_id: str, *, name: str = "outputs/model.bin") -> bytes:
@@ -56,6 +60,8 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
     package_root = tmp_path / "pod-root"
     package_root.mkdir()
     with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as archive:
+        names = archive.getnames()
+        assert "runpod_cli/datasets/staging.py" not in names
         for name in ("runpod_cli/runs/pod_runner.py", "runpod_cli/storage/archive.py"):
             source_file = archive.extractfile(name)
             assert source_file is not None
@@ -64,6 +70,9 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
             code = source_file.read()
             module_path.write_bytes(code)
             compile(code, name, "exec")
+        optional_bundle = package_run_inputs(source, bootstrap, dataset_staging=True)
+        with tarfile.open(fileobj=io.BytesIO(optional_bundle), mode="r:gz") as dataset_archive:
+            assert "runpod_cli/datasets/staging.py" in dataset_archive.getnames()
         (package_root / "runpod_cli/__init__.py").touch()
         (package_root / "runpod_cli/runs/__init__.py").touch()
         (package_root / "runpod_cli/storage/__init__.py").touch()
@@ -71,10 +80,10 @@ def test_input_bundle_contains_standalone_pod_modules(tmp_path: Path) -> None:
     subprocess.run([sys.executable, "-c", "import runpod_cli.runs.pod_runner"], cwd=package_root, check=True)
 
 
-def test_submission_stores_fixed_dataset_manifest_and_records_identity(
+def test_submission_adds_optional_dataset_manifest_to_pod_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Store signed transfers separately from dataset identity."""
+    """Attach R2 transfers only when the caller selects a dataset."""
     # GIVEN an experiment selecting one private R2 object
     source = tmp_path / "project.tar.gz"
     bootstrap = tmp_path / "runpod_bootstrap.sh"
@@ -82,30 +91,26 @@ def test_submission_stores_fixed_dataset_manifest_and_records_identity(
     bootstrap.touch()
     config = tmp_path / "experiment.yaml"
     config.write_text("steps: 2\n", encoding="utf-8")
-    options = SubmissionOptions(
-        tmp_path,
-        source,
-        bootstrap,
-        "image@sha256:" + "a" * 64,
-        "gpu",
-        50,
-        "trial",
-        config,
-        "v1/data.bin",
-        "datasets/",
-    )
+    options = SubmissionOptions(tmp_path, source, bootstrap, "image@sha256:" + "a" * 64, "gpu", 50, "trial", config)
 
     class Storage:
         def __init__(self) -> None:
             self.writes: dict[str, bytes] = {}
+            self.bucket = "private"
+            self.client = self
+
+        @staticmethod
+        def head_object(*, Bucket: str, Key: str) -> None:  # ruff: ignore[non-lowercase-parameter-name] - S3 API keyword names.
+            assert (Bucket, Key) == ("private", "datasets/v1/data.bin")
+
+        @staticmethod
+        def generate_presigned_url(operation: str, *, Params: dict[str, str], ExpiresIn: int) -> str:  # ruff: ignore[non-lowercase-parameter-name] - S3 API keyword names.
+            del ExpiresIn
+            return f"https://example.invalid/{operation}/{Params['Key']}"
 
         @staticmethod
         def run_prefix(_run_id: str) -> str:
             return "runs/run-1/"
-
-        @staticmethod
-        def select_dataset(*_: str) -> list[DatasetObject]:
-            return [DatasetObject("datasets/v1/data.bin", "v1/data.bin", 2, '"etag"')]
 
         def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
             del content_type
@@ -115,11 +120,6 @@ def test_submission_stores_fixed_dataset_manifest_and_records_identity(
         def presign(_key: str, *, operation: str, expires_seconds: int) -> str:
             del operation, expires_seconds
             return "https://example.invalid/signed"
-
-        @staticmethod
-        def presign_dataset(_key: str, *, expires_seconds: int) -> str:
-            del expires_seconds
-            return "https://example.invalid/data"
 
     storage = Storage()
     created: list[dict[str, object]] = []
@@ -133,16 +133,24 @@ def test_submission_stores_fixed_dataset_manifest_and_records_identity(
     # WHEN the run is submitted
     with httpx.Client() as client:
         _run_id, pod_id = submit_run(
-            cast("RunStorage", storage), client, options, api_key="key", max_runtime_seconds=600
+            cast("RunStorage", storage),
+            client,
+            options,
+            api_key="key",
+            max_runtime_seconds=600,
+            dataset=R2Dataset("v1/data.bin", "datasets/"),
         )
 
-    # THEN the signed transfer manifest is separate from durable dataset identity
+    # THEN dataset metadata stays out of ordinary run records and reaches only the Pod config
     record = json.loads(storage.writes["runs/run-1/request.json"])
     transfer = json.loads(storage.writes["runs/run-1/dataset.json"])
     assert pod_id == "pod-1"
-    assert record["dataset"][0]["etag"] == '"etag"'
-    assert transfer[0]["url"] == "https://example.invalid/data"
-    assert "url" not in record["dataset"][0]
+    assert "dataset" not in record
+    assert transfer == [{"url": "https://example.invalid/get_object/datasets/v1/data.bin", "path": "v1/data.bin"}]
+    args = created[0]["args"]
+    assert isinstance(args, str)
+    pod_config = json.loads(base64.b64decode(args.split()[-1]))
+    assert pod_config["dataset_manifest_url"] == "https://example.invalid/get_object/runs/run-1/dataset.json"
     assert created[0]["disk_gb"] == 50  # ruff: ignore[magic-value-comparison] - default disk size is part of the payload.
 
 

@@ -10,6 +10,7 @@ import httpx
 import typer
 from rich.console import Console
 
+from runpod_cli.datasets.r2 import R2Dataset
 from runpod_cli.errors import SubmissionError
 from runpod_cli.experiments import load_experiment
 from runpod_cli.options import resolve_experiment_config_path
@@ -71,6 +72,9 @@ def submit_command(
             image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
         disk_gb = resolved.container_disk_gb if resolved is not None else (container_disk_gb or 50)
         runtime_minutes = resolved.max_runtime_minutes if resolved is not None else (max_runtime_minutes or 360)
+        dataset = (
+            R2Dataset.from_environment(resolved.dataset, env) if resolved is not None and resolved.dataset else None
+        )
         storage = R2Storage.from_environment(dict(env))
         with prepare_submission(
             project_dir,
@@ -79,8 +83,6 @@ def submit_command(
             container_disk_gb=disk_gb,
             experiment=experiment,
             experiment_config_path=resolved.config_path if resolved is not None else None,
-            dataset_selector=resolved.dataset if resolved is not None else None,
-            dataset_prefix=env.get("R2_DATASET_PREFIX"),
         ) as options:
             _submit_and_watch(
                 storage,
@@ -88,18 +90,20 @@ def submit_command(
                 api_key=api_key,
                 max_runtime_seconds=runtime_minutes * 60,
                 watch=watch,
+                dataset=dataset,
             )
     except SubmissionError as error:
         raise typer.BadParameter(str(error)) from error
 
 
-def _submit_and_watch(
+def _submit_and_watch(  # ruff: ignore[too-many-parameters] - optional dataset joins the established submit inputs.
     storage: RunStorage,
     options: SubmissionOptions,
     *,
     api_key: str,
     max_runtime_seconds: int,
     watch: bool,
+    dataset: R2Dataset | None = None,
 ) -> None:
     """Create the source bundle, submit the run, and optionally stream logs."""
     with httpx.Client(timeout=30.0) as client:
@@ -109,6 +113,7 @@ def _submit_and_watch(
             options,
             api_key=api_key,
             max_runtime_seconds=max_runtime_seconds,
+            dataset=dataset,
         )
         pod_url = f"https://console.runpod.io/pods?id={pod_id}"
         typer.echo(f"Submitted detached run {run_id} (Pod {pod_id})")

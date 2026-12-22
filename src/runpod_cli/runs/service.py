@@ -21,6 +21,7 @@ from runpod_cli.submission import validate_project_artifacts
 if TYPE_CHECKING:
     import httpx
 
+    from runpod_cli.datasets.r2 import R2Dataset
     from runpod_cli.options import SubmissionOptions
     from runpod_cli.storage.backend import RunStorage
 
@@ -29,14 +30,14 @@ UPLOAD_GRACE_SECONDS = 1800
 MAX_PRESIGN_SECONDS = 604800
 
 
-# ruff: ignore[too-many-locals, too-many-statements] - one submission coordinates manifest, storage and Pod state.
-def submit_run(
+def submit_run(  # ruff: ignore[too-many-parameters] - dataset is an optional submission input.
     storage: RunStorage,
     api_client: httpx.Client,
     options: SubmissionOptions,
     *,
     api_key: str,
     max_runtime_seconds: int,
+    dataset: R2Dataset | None = None,
 ) -> tuple[str, str]:
     """Upload a run bundle and create its bounded Pod.
 
@@ -67,42 +68,15 @@ def submit_run(
         "gpu_type": options.gpu_type_id,
     }
     input_bundle = package_run_inputs(
-        options.source_archive_path, options.bootstrap_script_path, options.experiment_config_path
+        options.source_archive_path,
+        options.bootstrap_script_path,
+        options.experiment_config_path,
+        dataset_staging=dataset is not None,
     )
     if len(input_bundle) > MAX_SINGLE_UPLOAD_BYTES:
         message = "Input bundle exceeds R2's 4.995 GiB single-upload limit."
         raise SubmissionError(message)
-    dataset_manifest_url: str | None = None
-    dataset_metadata: list[dict[str, object]] | None = None
-    if options.dataset_selector is not None:
-        if not options.dataset_prefix:
-            msg = "Set R2_DATASET_PREFIX to access a private R2 dataset."
-            raise SubmissionError(msg)
-        selected = storage.select_dataset(options.dataset_selector, options.dataset_prefix)
-        total_bytes = sum(item.size for item in selected)
-        if total_bytes > options.container_disk_gb * 1024**3:
-            msg = "Selected dataset exceeds the configured container disk capacity."
-            raise SubmissionError(msg)
-        dataset_manifest_key = f"{prefix}dataset.json"
-        dataset_manifest = [
-            {
-                "url": storage.presign_dataset(item.key, expires_seconds=lifetime),
-                "path": item.relative_path,
-                "size": item.size,
-                "etag": item.etag,
-            }
-            for item in selected
-        ]
-        storage.put(
-            dataset_manifest_key,
-            json.dumps(dataset_manifest, sort_keys=True).encode(),
-            content_type="application/json",
-        )
-        dataset_manifest_url = storage.presign(dataset_manifest_key, operation="get_object", expires_seconds=lifetime)
-        dataset_metadata = [
-            {"key": item.key, "path": item.relative_path, "size": item.size, "etag": item.etag} for item in selected
-        ]
-        record["dataset"] = dataset_metadata
+    dataset_manifest_url = dataset.create_manifest_url(storage, run_id, lifetime) if dataset else None
     storage.put(f"{prefix}request.json", json.dumps(record, sort_keys=True).encode(), content_type="application/json")
     storage.put(input_key, input_bundle, content_type="application/gzip")
     input_url = storage.presign(input_key, operation="get_object", expires_seconds=lifetime)
@@ -117,10 +91,8 @@ def submit_run(
         config["has_experiment_config"] = True
         config["experiment_name"] = options.experiment
         config["experiment_config_sha256"] = hashlib.sha256(options.experiment_config_path.read_bytes()).hexdigest()
-    if dataset_manifest_url is not None:
+    if dataset_manifest_url:
         config["dataset_manifest_url"] = dataset_manifest_url
-    if dataset_metadata is not None:
-        config["dataset"] = dataset_metadata
     pod_name = f"runpod-cli-{run_id}"
     now = datetime.now(UTC)
     pod_id = create_run_pod(

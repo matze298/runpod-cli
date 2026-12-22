@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 
+from runpod_cli.datasets.r2 import R2Dataset
 from runpod_cli.errors import SubmissionInputError, SubmissionRuntimeError
 from runpod_cli.experiments import load_experiment
 from runpod_cli.images import is_digest_pinned
@@ -14,7 +15,7 @@ from runpod_cli.runpod.catalog import ResourceKind, RunpodCatalog
 from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
-def check_configuration(
+def check_configuration(  # ruff: ignore[complex-structure] - dataset checks depend on optional experiment settings.
     project_dir: Path,
     env: Mapping[str, str],
     client: httpx.Client,
@@ -32,6 +33,7 @@ def check_configuration(
     image = env.get("RUNPOD_IMAGE", "")
     experiment_error: str | None = None
     dataset_prefix_error: str | None = None
+    resolved = None
     if experiment is not None:
         try:
             resolved = load_experiment(
@@ -42,10 +44,13 @@ def check_configuration(
             )
             gpu = resolved.gpu_type_id
             image = resolved.image_ref
-            if resolved.dataset is not None and not env.get("R2_DATASET_PREFIX", "").strip():
-                dataset_prefix_error = "Set R2_DATASET_PREFIX for this experiment's private dataset."
         except SubmissionInputError as error:
             experiment_error = str(error)
+    if resolved is not None and resolved.dataset is not None:
+        try:
+            R2Dataset.from_environment(resolved.dataset, env)
+        except SubmissionInputError as error:
+            dataset_prefix_error = str(error)
     storage_configured = all(
         env.get(key, "").strip() for key in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
     )
