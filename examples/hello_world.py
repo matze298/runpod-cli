@@ -1,4 +1,4 @@
-"""Run the copyable hello-world experiment locally or on a Pod."""
+"""Run the copyable hello-world workload on a Pod."""
 
 from __future__ import annotations
 
@@ -10,20 +10,12 @@ import yaml
 
 
 def main(config_path: Path) -> None:
-    """Print the configured greeting and write it into the workload outputs.
-
-    Raises:
-        ValueError: The selected config has no non-empty message.
-    """
+    """Print a greeting and write the configured marker into the workload outputs."""
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    message = config.get("message") if isinstance(config, dict) else None
-    if not isinstance(message, str) or not message:
-        msg = "experiment config requires a non-empty message"
-        raise ValueError(msg)
-    output = Path(os.environ.get("RUNPOD_OUTPUTS", "runpod-output")) / "hello-world.txt"
+    output = Path(os.environ.get("RUNPOD_OUTPUTS", "runpod-output")) / config["output_file"]
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(message + "\n", encoding="utf-8")
-    sys.stdout.write(message + "\n")
+    sys.stdout.write("Hello from Runpod!\n")
+    output.write_text("Hello from Runpod!\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

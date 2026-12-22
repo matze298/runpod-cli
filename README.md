@@ -104,24 +104,25 @@ experiments:
 
 CLI flags override the experiment profile, which overrides project defaults. `RUNPOD_IMAGE` and `RUNPOD_GPU_TYPE` fill compute settings when the project YAML omits them. Disk and runtime fall back to 50 GB and 360 minutes. `--container-disk-gb` is available on regular and experiment submissions. Experiment YAML and selected training config paths must be inside the project. The training config itself is passed through without interpretation.
 
-### Hello-world locally
+The CLI reads experiment profiles from `runpod.yaml` in the project root. The hello-world profile points to `experiments/hello-world.yaml`, where the workload selects its output marker filename.
 
-Run the same message and output logic directly on the development machine. Local output goes to `runpod-output/hello-world.txt`.
+### Hello-world example
+
+After configuring credentials and checking access with `doctor`, choose either submission form below. The first uses the named profile in `runpod.yaml`; the second supplies Pod settings directly and lets the bootstrap use its default workload config.
 
 ```bash
-uv run --project . python examples/hello_world.py experiments/hello-world.yaml
+# Named experiment profile
+uv run runpod-cli submit --project-dir . --experiment hello-world --watch
+
+# Direct Pod settings
+uv run runpod-cli submit --project-dir . --image 'runpod/base:2.1.1-ubuntu2404@sha256:c5838b70cc85d29ef1b30dce9482da51d20872767a5f92ff911d3df854b82f65' --gpu-type 'NVIDIA RTX A4000' --container-disk-gb 50 --max-runtime-minutes 15 --watch
 ```
 
-### Hello-world on Runpod
-
-The remote path selects the same experiment from `runpod.yaml`, creates a detached GPU Pod, watches it, downloads the result and deletes stored run objects.
+After submission, use the run ID printed by the CLI to download the output and delete the stored run:
 
 ```bash
-uv run runpod-cli submit --project-dir . --experiment hello-world --watch
 uv run runpod-cli runs download <run-id> --delete
 ```
-
-For the full end-to-end shell wrapper, configure `.env.runpod` and run `bash scripts/hello_world.sh`.
 
 ## Verify with hello-world
 
@@ -145,13 +146,13 @@ This check creates a real GPU Pod and uses R2, so it can incur compute and stora
 
    Resolve any failed checks before submitting. `doctor` does not create a Pod or verify R2 by uploading an object.
 
-3. Submit the repository's hello-world workload, watch its live logs, download the verified result, and delete the stored run:
+3. Submit the repository's hello-world workload with either command from the previous section and keep the printed run ID.
+
+4. Download the run using the printed run ID and confirm the output includes `Hello from Runpod!` and ends in `outputs/hello-world.txt`. Check the printed Pod ID in the Runpod console and confirm that Pod is terminated.
 
    ```bash
-   bash scripts/hello_world.sh
+   uv run runpod-cli runs download <run-id> --delete
    ```
-
-4. Confirm the output includes `Hello from Runpod!` and the downloaded marker path ends in `outputs/hello-world.txt`. Check the printed Pod ID in the Runpod console and confirm that Pod is terminated. The script uses `runs download --delete`, so the run's R2 objects are removed after the download succeeds.
 
 This checks source packaging, bootstrap discovery, Pod creation and shutdown, live log streaming, result upload/download, and remote deletion. Downstream projects can use their own `.runpodignore` and `runpod_bootstrap.sh`.
 
