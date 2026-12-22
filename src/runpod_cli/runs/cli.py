@@ -33,11 +33,11 @@ def submit_command(
     gpu_type: Annotated[str | None, typer.Option(help="Runpod GPU type ID.")] = None,
     max_runtime_minutes: Annotated[
         int | None,
-        typer.Option("--max-runtime-minutes", min=1, help="Maximum workload runtime in minutes."),
+        typer.Option("--max-runtime-minutes", min=1, help="Override profile runtime; defaults to 360 minutes."),
     ] = None,
     container_disk_gb: Annotated[
         int | None,
-        typer.Option("--container-disk-gb", min=1, help="Ephemeral container disk size in GB."),
+        typer.Option("--container-disk-gb", min=1, help="Override profile disk size; defaults to 50 GB."),
     ] = None,
     watch: Annotated[bool, typer.Option("--watch", help="Stream live Pod logs until completion or Ctrl+C.")] = False,
 ) -> None:
@@ -47,9 +47,9 @@ def submit_command(
         BadParameter: Local inputs or configuration are invalid.
     """
     env = os.environ if not isinstance(context.obj, dict) else context.obj
-    resolved = None
-    try:  # ruff: ignore[too-many-statements-in-try-clause] - resolve experiment and legacy CLI settings before side effects.
+    try:  # ruff: ignore[too-many-statements-in-try-clause] - translate submission input errors at the CLI boundary.
         api_key = resolve_api_key(env)
+        resolved = None
         if experiment is not None:
             loaded = load_experiment(project_dir, experiment)
             resolved = resolve_experiment_values(
@@ -61,22 +61,16 @@ def submit_command(
                 max_runtime_minutes=max_runtime_minutes,
             )
             image_ref, gpu_type_id = resolved.image_ref or "", resolved.gpu_type_id or ""
-            container_disk_gb = resolved.container_disk_gb
-            runtime_minutes = resolved.max_runtime_minutes
         else:
             image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
-            container_disk_gb = container_disk_gb or 50
-            runtime_minutes = max_runtime_minutes or 360
-    except SubmissionError as error:
-        raise typer.BadParameter(str(error)) from error
-    runtime_seconds = runtime_minutes * 60
-    storage = R2Storage.from_environment(dict(env))
-    try:
+        disk_gb = resolved.container_disk_gb if resolved is not None else (container_disk_gb or 50)
+        runtime_minutes = resolved.max_runtime_minutes if resolved is not None else (max_runtime_minutes or 360)
+        storage = R2Storage.from_environment(dict(env))
         with prepare_submission(
             project_dir,
             image_ref,
             gpu_type_id,
-            container_disk_gb=container_disk_gb,
+            container_disk_gb=disk_gb,
             experiment=experiment,
             experiment_config_path=resolved.config_path if resolved is not None else None,
         ) as options:
@@ -84,7 +78,7 @@ def submit_command(
                 storage,
                 options,
                 api_key=api_key,
-                max_runtime_seconds=runtime_seconds,
+                max_runtime_seconds=runtime_minutes * 60,
                 watch=watch,
             )
     except SubmissionError as error:

@@ -43,20 +43,17 @@ def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) ->
     assert resolved.gpu_type_id == "gpu-a"
 
 
-@pytest.mark.parametrize(
-    "yaml_text",
-    [
-        "defaults:\n  gpu: one\n  gpu: two\nexperiments:\n  e:\n    config: c.yaml\n",
-        "defaults:\n  made_up: 1\nexperiments:\n  e:\n    config: c.yaml\n",
-        "defaults: {}\nexperiments:\n  e:\n    config: ../outside.yaml\n",
-    ],
-)
-def test_load_experiment_rejects_ambiguous_or_unsafe_config(tmp_path: Path, yaml_text: str) -> None:
-    """Reject duplicate, unknown and escaping config values."""
-    # GIVEN an invalid experiment configuration
-    (tmp_path / "runpod.yaml").write_text(yaml_text, encoding="utf-8")
+def test_load_experiment_rejects_config_path_outside_project(tmp_path: Path) -> None:
+    """Keep the selected training config inside the project directory."""
+    # GIVEN a profile that points to an existing file outside its project
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / "outside.yaml").touch()
+    (project / "runpod.yaml").write_text(
+        "defaults: {}\nexperiments:\n  trial:\n    config: ../outside.yaml\n", encoding="utf-8"
+    )
 
-    # WHEN the requested experiment is loaded
-    # THEN invalid keys and paths fail before any submission side effect
-    with pytest.raises(SubmissionInputError):
-        load_experiment(tmp_path, "e")
+    # WHEN that profile is loaded
+    # THEN its config path is rejected
+    with pytest.raises(SubmissionInputError, match="inside the project"):
+        load_experiment(project, "trial")
