@@ -85,8 +85,9 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     assert "Submitted detached run run-1" in result.output
 
 
+@pytest.mark.parametrize("config_flag", [True, False])
 def test_submit_named_experiment_applies_profile_and_cli_disk_override(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, config_flag: bool
 ) -> None:
     """Resolve project profiles and apply the command-line disk override."""
     # GIVEN a project with an experiment config and a mocked Runpod boundary
@@ -97,7 +98,7 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
     (project / "experiments").mkdir()
     experiment_config = project / "experiments" / "trial.yaml"
     experiment_config.write_text("steps: 3\n", encoding="utf-8")
-    (project / "runpod.yaml").write_text(
+    (project / "custom.yaml").write_text(
         "defaults:\n  image: image@sha256:" + "a" * 64 + "\n  gpu: gpu-profile\n"
         "experiments:\n  trial:\n    config: experiments/trial.yaml\n    container_disk_gb: 80\n",
         encoding="utf-8",
@@ -126,11 +127,12 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
     monkeypatch.setattr(runs_cli, "submit_run", submit_run)
 
     # WHEN the profile is submitted with a disk override
-    result = CliRunner().invoke(
-        app,
-        ["submit", "--project-dir", str(project), "--experiment", "trial", "--container-disk-gb", "91"],
-        obj={"RUNPOD_API_KEY": "key"},
-    )
+    args = ["submit", "--project-dir", str(project), "--experiment", "trial", "--container-disk-gb", "91"]
+    env = {"RUNPOD_API_KEY": "key", "RUNPOD_CONFIG": "custom.yaml"}
+    if config_flag:
+        args.extend(["--experiment-config", "custom.yaml"])
+        env["RUNPOD_CONFIG"] = "missing.yaml"
+    result = CliRunner().invoke(app, args, obj=env)
 
     # THEN profile settings and explicit disk size reach submission
     assert result.exit_code == 0

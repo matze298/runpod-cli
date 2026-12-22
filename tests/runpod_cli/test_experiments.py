@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from runpod_cli.errors import SubmissionInputError
 from runpod_cli.experiments import load_experiment
+from runpod_cli.options import resolve_experiment_config_path
 
 
 def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) -> None:
@@ -25,6 +26,7 @@ def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) ->
         tmp_path,
         "trial",
         {"RUNPOD_IMAGE": "image@sha256:" + "b" * 64, "RUNPOD_GPU_TYPE": "gpu-env"},
+        experiment_config_path=resolve_experiment_config_path(tmp_path, None, {}),
         container_disk_gb=120,
         max_runtime_minutes=30,
     )
@@ -51,7 +53,12 @@ def test_load_experiment_rejects_config_path_outside_project(tmp_path: Path) -> 
     # WHEN that profile is loaded
     # THEN its config path is rejected
     with pytest.raises(SubmissionInputError, match="inside the project"):
-        load_experiment(project, "trial", {"RUNPOD_IMAGE": "image@sha256:" + "a" * 64, "RUNPOD_GPU_TYPE": "gpu"})
+        load_experiment(
+            project,
+            "trial",
+            {"RUNPOD_IMAGE": "image@sha256:" + "a" * 64, "RUNPOD_GPU_TYPE": "gpu"},
+            experiment_config_path=resolve_experiment_config_path(project, None, {}),
+        )
 
 
 def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
@@ -64,4 +71,71 @@ def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
     # WHEN the profile is loaded
     # THEN Pydantic reports the invalid resource setting
     with pytest.raises(ValidationError):
-        load_experiment(tmp_path, "trial", {})
+        load_experiment(
+            tmp_path, "trial", {}, experiment_config_path=resolve_experiment_config_path(tmp_path, None, {})
+        )
+
+
+@pytest.mark.parametrize(
+    ("config_option", "env_config", "expected_gpu"),
+    [
+        (None, None, "default"),
+        (None, "configs/env.yaml", "environment"),
+        ("configs/cli.yaml", "configs/env.yaml", "explicit"),
+    ],
+)
+def test_load_experiment_selects_config_file(
+    tmp_path: Path, config_option: str | None, env_config: str | None, expected_gpu: str
+) -> None:
+    """Choose the explicit config file, environment config file, or project default."""
+    # GIVEN three registries and one project-relative training config
+    (tmp_path / "configs").mkdir()
+    training = tmp_path / "training.yaml"
+    training.touch()
+    for path, gpu in (
+        ("runpod.yaml", "default"),
+        ("configs/env.yaml", "environment"),
+        ("configs/cli.yaml", "explicit"),
+    ):
+        (tmp_path / path).write_text(
+            f"defaults:\n  gpu: {gpu}\nexperiments:\n  trial:\n    config: training.yaml\n",
+            encoding="utf-8",
+        )
+    env = {"RUNPOD_IMAGE": "image@sha256:" + "a" * 64}
+    if env_config is not None:
+        env["RUNPOD_CONFIG"] = env_config
+
+    # WHEN loading the profile with its selected config file
+    experiment_config_path = resolve_experiment_config_path(
+        tmp_path, Path(config_option) if config_option else None, env
+    )
+    experiment = load_experiment(tmp_path, "trial", env, experiment_config_path=experiment_config_path)
+
+    # THEN precedence is respected and training paths remain project-relative
+    assert experiment.gpu_type_id == expected_gpu
+    assert experiment.config_path == training
+
+
+def test_resolve_experiment_config_path_rejects_missing_file(tmp_path: Path) -> None:
+    """An explicit missing config file must not silently fall back."""
+    # GIVEN an existing default and a missing override
+    (tmp_path / "runpod.yaml").touch()
+
+    # WHEN the explicit config file is selected
+    # THEN the missing file is reported
+    with pytest.raises(SubmissionInputError, match=r"missing\.yaml"):
+        resolve_experiment_config_path(tmp_path, Path("missing.yaml"), {})
+
+
+def test_resolve_experiment_config_path_rejects_file_outside_project(tmp_path: Path) -> None:
+    """Keep the experiment config file within the project too."""
+    # GIVEN an existing config file outside the project
+    project = tmp_path / "project"
+    project.mkdir()
+    experiment_config = tmp_path / "outside.yaml"
+    experiment_config.touch()
+
+    # WHEN the outside config file is selected
+    # THEN its path is rejected
+    with pytest.raises(SubmissionInputError, match="inside the project"):
+        resolve_experiment_config_path(project, experiment_config, {})

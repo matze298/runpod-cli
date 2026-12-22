@@ -11,4 +11,6 @@ else
 fi
 
 "$uv_bin" sync --python "$uv_python" --locked --inexact --no-dev
-exec "$uv_bin" run --python "$uv_python" --locked --no-sync python -c 'from pathlib import Path; output = Path("/runpod-outputs/hello-world.txt"); output.write_text("Hello from Runpod!\n", encoding="utf-8"); print("Hello from Runpod!")'
+experiment_config=${RUNPOD_EXPERIMENT_CONFIG:-experiments/hello-world.yaml}
+export RUNPOD_OUTPUTS=/runpod-outputs
+exec "$uv_bin" run --python "$uv_python" --locked --no-sync python examples/hello_world.py "$experiment_config"

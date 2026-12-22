@@ -1,4 +1,4 @@
-"""Load named experiment settings from a project ``runpod.yaml`` file."""
+"""Load named experiment settings from a project experiment config file."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
     experiment: str,
     environment: Mapping[str, str],
     *,
+    experiment_config_path: Path,
     image: str | None = None,
     gpu_type: str | None = None,
     container_disk_gb: int | None = None,
@@ -48,7 +49,7 @@ def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI an
         SubmissionInputError: The project config or selected training config is invalid.
     """
     project_root = project_dir.resolve()
-    document = yaml.safe_load((project_root / "runpod.yaml").read_text(encoding="utf-8"))
+    document = yaml.safe_load(experiment_config_path.read_text(encoding="utf-8"))
 
     settings = document.get("defaults", {}) | document.get("experiments", {}).get(experiment, {})
     settings.update(
