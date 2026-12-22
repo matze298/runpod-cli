@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from runpod_cli.errors import SubmissionInputError, SubmissionRuntimeError
-from runpod_cli.experiments import load_experiment, resolve_experiment_values
+from runpod_cli.experiments import load_experiment
 from runpod_cli.images import is_digest_pinned
 from runpod_cli.runpod.catalog import ResourceKind, RunpodCatalog
 from runpod_cli.runpod.read_api import RunpodReadAPI
@@ -27,9 +27,9 @@ def check_configuration(
     experiment_error: str | None = None
     if experiment is not None:
         try:
-            resolved = resolve_experiment_values(load_experiment(project_dir, experiment), env)
-            gpu = resolved.gpu_type_id or ""
-            image = resolved.image_ref or ""
+            resolved = load_experiment(project_dir, experiment, env)
+            gpu = resolved.gpu_type_id
+            image = resolved.image_ref
         except SubmissionInputError as error:
             experiment_error = str(error)
     storage_configured = all(

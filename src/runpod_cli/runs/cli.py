@@ -11,7 +11,7 @@ import typer
 from rich.console import Console
 
 from runpod_cli.errors import SubmissionError
-from runpod_cli.experiments import load_experiment, resolve_experiment_values
+from runpod_cli.experiments import load_experiment
 from runpod_cli.runpod.auth import resolve_api_key
 from runpod_cli.runpod.config import resolve_submission_values
 from runpod_cli.runs.logs import stream_pod_logs
@@ -51,16 +51,16 @@ def submit_command(
         api_key = resolve_api_key(env)
         resolved = None
         if experiment is not None:
-            loaded = load_experiment(project_dir, experiment)
-            resolved = resolve_experiment_values(
-                loaded,
+            resolved = load_experiment(
+                project_dir,
+                experiment,
                 env,
                 image=image,
                 gpu_type=gpu_type,
                 container_disk_gb=container_disk_gb,
                 max_runtime_minutes=max_runtime_minutes,
             )
-            image_ref, gpu_type_id = resolved.image_ref or "", resolved.gpu_type_id or ""
+            image_ref, gpu_type_id = resolved.image_ref, resolved.gpu_type_id
         else:
             image_ref, gpu_type_id = resolve_submission_values(env, image=image, gpu_type=gpu_type)
         disk_gb = resolved.container_disk_gb if resolved is not None else (container_disk_gb or 50)

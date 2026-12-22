@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from runpod_cli.errors import SubmissionInputError
-from runpod_cli.experiments import load_experiment, resolve_experiment_values
+from runpod_cli.experiments import load_experiment
 
 
 def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) -> None:
@@ -20,27 +20,21 @@ def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) ->
     )
 
     # WHEN the profile is loaded
-    experiment = load_experiment(tmp_path, "trial")
+    experiment = load_experiment(
+        tmp_path,
+        "trial",
+        {"RUNPOD_IMAGE": "image@sha256:" + "b" * 64, "RUNPOD_GPU_TYPE": "gpu-env"},
+        container_disk_gb=120,
+        max_runtime_minutes=30,
+    )
 
     # THEN infra and downstream configuration are available
     assert experiment.name == "trial"
     assert experiment.image_ref == "image@sha256:" + "a" * 64
     assert experiment.gpu_type_id == "gpu-a"
-    assert experiment.container_disk_gb == 80  # ruff: ignore[magic-value-comparison] - profile fixture's configured disk.
+    assert experiment.container_disk_gb == 120  # ruff: ignore[magic-value-comparison] - explicit disk override.
     assert experiment.config_path == tmp_path / "experiments" / "small.yaml"
-
-    # WHEN explicit values and environment defaults are applied
-    resolved = resolve_experiment_values(
-        experiment,
-        {"RUNPOD_IMAGE": "env@sha256:" + "b" * 64, "RUNPOD_GPU_TYPE": "gpu-env"},
-        container_disk_gb=120,
-        max_runtime_minutes=30,
-    )
-
-    # THEN command-line overrides win
-    assert resolved.container_disk_gb == 120  # ruff: ignore[magic-value-comparison] - explicit disk override.
-    assert resolved.max_runtime_minutes == 30  # ruff: ignore[magic-value-comparison] - explicit runtime override.
-    assert resolved.gpu_type_id == "gpu-a"
+    assert experiment.max_runtime_minutes == 30  # ruff: ignore[magic-value-comparison] - explicit runtime override.
 
 
 def test_load_experiment_rejects_config_path_outside_project(tmp_path: Path) -> None:
@@ -56,7 +50,7 @@ def test_load_experiment_rejects_config_path_outside_project(tmp_path: Path) -> 
     # WHEN that profile is loaded
     # THEN its config path is rejected
     with pytest.raises(SubmissionInputError, match="inside the project"):
-        load_experiment(project, "trial")
+        load_experiment(project, "trial", {"RUNPOD_IMAGE": "image@sha256:" + "a" * 64, "RUNPOD_GPU_TYPE": "gpu"})
 
 
 def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
@@ -69,4 +63,4 @@ def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
     # WHEN the profile is loaded
     # THEN the invalid resource setting becomes a submission input error
     with pytest.raises(SubmissionInputError):
-        load_experiment(tmp_path, "trial")
+        load_experiment(tmp_path, "trial", {})
