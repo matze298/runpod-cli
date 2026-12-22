@@ -4,94 +4,67 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from runpod_cli.datasets.base import DatasetPlan, DatasetProvider
 from runpod_cli.errors import SubmissionInputError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from runpod_cli.experiments import DatasetSettings
+    from runpod_cli.storage.provider import StorageProvider
 
-    from runpod_cli.storage.backend import RunStorage
+POD_DATASET_ROOT = "/runpod-datasets"
 
 
 @dataclass(frozen=True, slots=True)
-class R2Dataset:
+class R2Dataset(DatasetProvider):
     """One experiment's optional R2 dataset selection."""
 
     selector: str
     prefix: str
+    storage: StorageProvider
 
     @classmethod
-    def from_environment(cls, selector: str, environment: Mapping[str, str]) -> R2Dataset:
-        """Build a selection scoped to the configured dataset prefix.
+    def from_settings(cls, settings: DatasetSettings, storage: StorageProvider) -> R2Dataset:
+        """Build R2 input handling from its independent settings.
 
         Returns:
-            The R2 dataset selection.
-
-        Raises:
-            SubmissionInputError: The prefix or selector is invalid.
+            The configured R2 dataset provider.
         """
-        prefix = environment.get("R2_DATASET_PREFIX", "").strip().rstrip("/")
-        if not prefix:
-            msg = "Set R2_DATASET_PREFIX to access a private R2 dataset."
-            raise SubmissionInputError(msg)
-        invalid_prefix = (
-            prefix == "runs"
-            or prefix.startswith("runs/")
-            or PurePosixPath(prefix).is_absolute()
-            or ".." in PurePosixPath(prefix).parts
-        )
-        invalid_selector = PurePosixPath(selector).is_absolute() or ".." in PurePosixPath(selector).parts
-        if invalid_prefix or invalid_selector:
-            msg = "Dataset selection must stay within R2_DATASET_PREFIX and outside runs/."
-            raise SubmissionInputError(msg)
-        return cls(selector, f"{prefix}/")
+        prefix = settings.prefix.strip().rstrip("/")
+        return cls(settings.selector, f"{prefix}/", storage)
 
-    def create_manifest_url(self, storage: RunStorage, run_id: str, expires_seconds: int) -> str:
-        """Store and presign the selected object URLs for the Pod.
+    def prepare_for_run(self, run_id: str, expires_seconds: int, run_storage: StorageProvider) -> DatasetPlan:
+        """Create the signed transfer manifest and Pod dataset path.
 
         Returns:
-            A temporary URL for the transfer manifest.
+            Provider-neutral settings for making the data available to the Pod.
 
         Raises:
             SubmissionInputError: The selected prefix contains no files.
         """
         key = self.prefix + self.selector
         if self.selector.endswith("/"):
-            paginator = storage.client.get_paginator("list_objects_v2")
-            objects = [
-                item["Key"]
-                for page in paginator.paginate(Bucket=storage.bucket, Prefix=key)
-                for item in page.get("Contents", [])
-                if not item["Key"].endswith("/")
-            ]
+            objects = [object_key for object_key in self.storage.list_keys(key) if not object_key.endswith("/")]
             relative_prefix = key
             if not objects:
                 msg = "Dataset selection did not match any files."
                 raise SubmissionInputError(msg)
         else:
-            storage.client.head_object(Bucket=storage.bucket, Key=key)
+            if not self.storage.exists(key):
+                msg = "Dataset selection did not match a file."
+                raise SubmissionInputError(msg)
             objects = [key]
             relative_prefix = self.prefix
 
         manifest = [
             {
-                "url": storage.client.generate_presigned_url(
-                    "get_object",
-                    Params={"Bucket": storage.bucket, "Key": object_key},
-                    ExpiresIn=expires_seconds,
-                ),
+                "url": self.storage.presign(object_key, operation="get_object", expires_seconds=expires_seconds),
                 "path": object_key[len(relative_prefix) :],
             }
             for object_key in objects
         ]
-        manifest_key = f"{storage.run_prefix(run_id)}dataset.json"
-        storage.put(manifest_key, json.dumps(manifest).encode(), content_type="application/json")
-        return str(
-            storage.client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": storage.bucket, "Key": manifest_key},
-                ExpiresIn=expires_seconds,
-            )
-        )
+        manifest_key = f"{run_storage.run_prefix(run_id)}dataset.json"
+        run_storage.put(manifest_key, json.dumps(manifest).encode(), content_type="application/json")
+        manifest_url = run_storage.presign(manifest_key, operation="get_object", expires_seconds=expires_seconds)
+        return DatasetPlan(f"{POD_DATASET_ROOT}/{run_id}", manifest_url)

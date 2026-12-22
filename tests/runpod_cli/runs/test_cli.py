@@ -29,9 +29,9 @@ def test_submit_prepares_shared_options_and_dispatches_detached_run(
     }
     storage = object()
     monkeypatch.setattr(
-        runs_cli.R2Storage,
-        "from_environment",
-        classmethod(lambda _cls, _environment=None: storage),
+        runs_cli,
+        "create_storage_provider",
+        lambda _settings, _environment: storage,
     )
 
     def build_archive(_source: Path, destination: Path) -> Path:
@@ -104,7 +104,7 @@ def test_submit_named_experiment_applies_profile_and_cli_disk_override(
         "experiments:\n  trial:\n    config: experiments/trial.yaml\n    container_disk_gb: 80\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(runs_cli.R2Storage, "from_environment", classmethod(lambda _cls, _env=None: object()))
+    monkeypatch.setattr(runs_cli, "create_storage_provider", lambda _settings, _env: object())
 
     def build_archive(_source: Path, destination: Path) -> Path:
         destination.touch()

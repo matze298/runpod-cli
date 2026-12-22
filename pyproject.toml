@@ -41,8 +41,8 @@ line-length = 120
 select = ["ALL"]
 preview = true
 ignore = [
-  "incorrect-blank-line-before-class",              # Google style does not require this blank line.
-  "multi-line-summary-second-line",                 # Google style places the summary first.
+  "incorrect-blank-line-before-class-docstring",              # Google style does not require this blank line.
+  "multiline-docstring-summary-on-first-line",                 # Google style places the summary first.
   "missing-trailing-comma",                          # Ruff formatter owns trailing commas.
   "single-line-implicit-string-concatenation",       # Avoid formatter conflicts.
   "bad-quotes-inline-string",                        # Ruff formatter owns inline quote style.

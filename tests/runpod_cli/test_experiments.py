@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from runpod_cli.errors import SubmissionInputError
 from runpod_cli.experiments import load_experiment
 from runpod_cli.options import resolve_experiment_config_path
+from runpod_cli.storage.settings import OutputStorageSettings
 
 
 def test_load_experiment_resolves_project_settings_and_config(tmp_path: Path) -> None:
@@ -74,6 +75,39 @@ def test_load_experiment_rejects_nonpositive_disk_size(tmp_path: Path) -> None:
         load_experiment(
             tmp_path, "trial", {}, experiment_config_path=resolve_experiment_config_path(tmp_path, None, {})
         )
+
+
+def test_load_experiment_keeps_dataset_and_output_storage_configs_separate(tmp_path: Path) -> None:
+    """Resolve independent provider configs and default both providers to R2."""
+    # GIVEN a profile with its own dataset bucket and selector
+    (tmp_path / "training.yaml").touch()
+    (tmp_path / "runpod.yaml").write_text(
+        "defaults:\n  image: image@sha256:" + "a" * 64 + "\n  gpu: gpu\n"
+        "experiments:\n  train:\n    config: training.yaml\n"
+        "    dataset:\n      bucket: input-bucket\n      prefix: data\n      selector: v1/\n",
+        encoding="utf-8",
+    )
+
+    # WHEN the profile is parsed
+    settings = load_experiment(
+        tmp_path, "train", {}, experiment_config_path=resolve_experiment_config_path(tmp_path, None, {})
+    )
+
+    # THEN input config defaults to R2 and keeps its bucket separate
+    assert settings.dataset is not None
+    assert settings.dataset.provider == "r2"
+    assert settings.dataset.bucket == "input-bucket"
+
+
+def test_output_storage_config_defaults_to_r2() -> None:
+    """Use R2 as the default output provider."""
+    # GIVEN the output config has no provider override
+    settings = OutputStorageSettings.from_environment({"R2_OUTPUT_BUCKET": "outputs", "R2_DATASET_BUCKET": "inputs"})
+
+    # WHEN its provider is read
+    # THEN output storage defaults to R2
+    assert settings.provider == "r2"
+    assert settings.bucket == "outputs"
 
 
 @pytest.mark.parametrize(

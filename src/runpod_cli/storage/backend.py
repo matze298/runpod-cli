@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from runpod_cli.errors import SubmissionError, SubmissionRuntimeError
+from runpod_cli.storage.provider import StorageProvider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
 RUN_PREFIX = "runs/"
 
 
-class RunStorage:
+class RunStorage(StorageProvider):
     """Store and retrieve run objects through an S3-compatible client."""
 
     def __init__(self, client: object, bucket: str) -> None:
@@ -26,7 +27,6 @@ class RunStorage:
         Raises:
             SubmissionRuntimeError: The object could not be uploaded.
         """
-        self._validate_key(key)
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)  # type: ignore[attr-defined]
         except Exception as error:
@@ -42,7 +42,6 @@ class RunStorage:
         Raises:
             SubmissionRuntimeError: The object could not be read.
         """
-        self._validate_key(key)
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
             data = response["Body"].read()
@@ -60,7 +59,6 @@ class RunStorage:
         Raises:
             SubmissionRuntimeError: The object download failed.
         """
-        self._validate_key(key)
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
             with destination.open("wb") as stream:
@@ -77,7 +75,6 @@ class RunStorage:
         Raises:
             SubmissionRuntimeError: The object existence check failed.
         """
-        self._validate_key(key)
         try:
             self.client.head_object(Bucket=self.bucket, Key=key)  # type: ignore[attr-defined]
         except Exception as error:
@@ -98,7 +95,6 @@ class RunStorage:
         Raises:
             SubmissionRuntimeError: URL signing failed.
         """
-        self._validate_key(key)
         try:
             return str(
                 self.client.generate_presigned_url(  # type: ignore[attr-defined]
@@ -110,6 +106,20 @@ class RunStorage:
         except Exception as error:
             message = f"Could not create temporary access for run object {key}."
             raise SubmissionRuntimeError(message) from error
+
+    def list_keys(self, prefix: str) -> list[str]:
+        """List object keys beneath one prefix.
+
+        Returns:
+            The listed object keys.
+        """
+        paginator = self.client.get_paginator("list_objects_v2")  # type: ignore[attr-defined]
+        return [
+            item["Key"]
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix)
+            for item in page.get("Contents", [])
+            if isinstance(item.get("Key"), str)
+        ]
 
     def delete_run(self, run_id: str) -> int:
         """Delete every object under one validated run ID, following pagination.
@@ -193,14 +203,3 @@ class RunStorage:
             message = "Run ID must contain only hexadecimal digits and hyphens."
             raise SubmissionError(message)
         return f"{RUN_PREFIX}{run_id}/"
-
-    @staticmethod
-    def _validate_key(key: str) -> None:
-        """Reject keys outside the per-run namespace.
-
-        Raises:
-            SubmissionError: The key escapes the run prefix.
-        """
-        if not key.startswith(RUN_PREFIX) or ".." in key.split("/"):
-            message = "Object key must remain beneath the runs/ prefix."
-            raise SubmissionError(message)

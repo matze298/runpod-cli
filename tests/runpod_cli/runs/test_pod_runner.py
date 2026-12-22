@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Self
 import pytest
 
 from runpod_cli.datasets import staging
+from runpod_cli.datasets.staging import DatasetManifest, stage_dataset
 from runpod_cli.runs import pod_runner
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ class _Response:
 
 def test_stage_dataset_downloads_manifest_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Download selected files into the requested dataset directory."""
+    # GIVEN a manifest that points to one nested file
     payload = b"dataset"
     manifest = json.dumps([{"url": "https://data.invalid/object", "path": "nested/train.bin"}]).encode()
 
@@ -48,39 +50,55 @@ def test_stage_dataset_downloads_manifest_files(tmp_path: Path, monkeypatch: pyt
         del timeout
         return _Response(manifest if url == "https://meta.invalid/list" else payload)
 
-    monkeypatch.setattr(staging, "urlopen", open_response)
+    monkeypatch.setattr("runpod_cli.datasets.staging.urlopen", open_response)
 
-    destination = staging.stage_dataset("https://meta.invalid/list", tmp_path / "dataset", 30)
+    # WHEN the manifest is loaded and staged
+    destination = stage_dataset("https://meta.invalid/list", tmp_path / "dataset", 30)
 
+    # THEN the selected payload is written beneath the dataset directory
     assert (destination / "nested" / "train.bin").read_bytes() == payload
 
 
 def test_stage_dataset_rejects_path_traversal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Reject manifest paths that escape the dataset directory."""
+    # GIVEN a manifest with a parent path
     manifest = json.dumps([{"url": "https://data.invalid/object", "path": "../outside"}]).encode()
-    monkeypatch.setattr(staging, "urlopen", lambda *_args, **_kwargs: _Response(manifest))
+    monkeypatch.setattr("runpod_cli.datasets.staging.urlopen", lambda *_args, **_kwargs: _Response(manifest))
 
+    # WHEN staging is attempted
+    # THEN the path escape is rejected
     with pytest.raises(ValueError, match="unsafe dataset path"):
-        staging.stage_dataset("https://meta.invalid/list", tmp_path / "dataset", 30)
+        DatasetManifest.load("https://meta.invalid/list", 30).stage(tmp_path / "dataset", 30)
 
 
 def test_dataset_staging_overrun_is_recorded_as_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Report staging that finishes past the runtime as a timeout."""
+    # GIVEN staging completes after the configured runtime
     monkeypatch.setattr(staging, "stage_dataset", lambda *_args: tmp_path / "dataset")
     monotonic = iter((0.0, 6.0))
     monkeypatch.setattr(pod_runner, "time", SimpleNamespace(monotonic=lambda: next(monotonic)))
     monkeypatch.setattr(pod_runner, "run_bootstrap", lambda *_args: pytest.fail("bootstrap should not run"))
 
-    code, timed_out = pod_runner.run_with_dataset(
-        tmp_path, tmp_path / "bootstrap.sh", tmp_path / "stdout", tmp_path / "stderr", 5, {}, "url", tmp_path / "data"
+    # WHEN the runner prepares the workload
+    code, timed_out = pod_runner.run_bootstrap_with_dataset(
+        project=tmp_path,
+        bootstrap=tmp_path / "bootstrap.sh",
+        stdout_path=tmp_path / "stdout",
+        stderr_path=tmp_path / "stderr",
+        runtime=5,
+        environment={},
+        manifest_url="url",
+        dataset_path=tmp_path / "data",
     )
 
+    # THEN the bootstrap is skipped and the timeout is recorded
     assert (code, timed_out) == (1, True)
     assert (tmp_path / "stderr").read_text(encoding="utf-8") == "Dataset staging exceeded the workload runtime.\n"
 
 
 def test_dataset_timeout_error_is_recorded_as_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Report a staging timeout even though it is also an operating system error."""
+    # GIVEN staging raises a TimeoutError at the runtime limit
 
     def timeout(*_args: object) -> Path:
         raise TimeoutError
@@ -89,8 +107,17 @@ def test_dataset_timeout_error_is_recorded_as_timeout(tmp_path: Path, monkeypatc
     monotonic = iter((0.0, 5.0))
     monkeypatch.setattr(pod_runner, "time", SimpleNamespace(monotonic=lambda: next(monotonic)))
 
-    code, timed_out = pod_runner.run_with_dataset(
-        tmp_path, tmp_path / "bootstrap.sh", tmp_path / "stdout", tmp_path / "stderr", 5, {}, "url", tmp_path / "data"
+    # WHEN the runner records the staging failure
+    code, timed_out = pod_runner.run_bootstrap_with_dataset(
+        project=tmp_path,
+        bootstrap=tmp_path / "bootstrap.sh",
+        stdout_path=tmp_path / "stdout",
+        stderr_path=tmp_path / "stderr",
+        runtime=5,
+        environment={},
+        manifest_url="url",
+        dataset_path=tmp_path / "data",
     )
 
+    # THEN the failure is marked as a timeout
     assert (code, timed_out) == (1, True)

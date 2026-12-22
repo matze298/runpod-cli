@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from runpod_cli.datasets.r2 import R2Dataset
+from runpod_cli.experiments import DatasetSettings
 from runpod_cli.options import SubmissionOptions
 from runpod_cli.runs.pod_launcher import POD_BOOTSTRAP
 from runpod_cli.runs.pod_runner import run_bootstrap
@@ -24,7 +25,50 @@ from runpod_cli.storage.archive import (
 )
 
 if TYPE_CHECKING:
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
+
+
+class _SubmissionStorage:
+    """Capture run and dataset objects for submission behavior tests."""
+
+    def __init__(self) -> None:
+        """Create an in-memory object store."""
+        self.writes: dict[str, bytes] = {}
+        self.bucket = "private"
+
+    @staticmethod
+    def run_prefix(_run_id: str) -> str:
+        """Return the run-scoped object prefix."""
+        return "runs/run-1/"
+
+    @staticmethod
+    def exists(_key: str) -> bool:
+        """Report that the selected dataset object exists.
+
+        Returns:
+            True for the fixed test object.
+        """
+        return True
+
+    @staticmethod
+    def list_keys(_prefix: str) -> list[str]:
+        """Return the selected dataset objects."""
+        return ["datasets/v1/data.bin"]
+
+    @staticmethod
+    def presign(key: str, *, operation: str, expires_seconds: int) -> str:
+        """Create a deterministic URL for an object operation.
+
+        Returns:
+            A URL containing the operation and key.
+        """
+        del expires_seconds
+        return f"https://example.invalid/{operation}/{key}"
+
+    def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
+        """Capture one object write."""
+        del content_type
+        self.writes[key] = data
 
 
 def _archive(run_id: str, *, name: str = "outputs/model.bin") -> bytes:
@@ -93,35 +137,7 @@ def test_submission_adds_optional_dataset_manifest_to_pod_config(
     config.write_text("steps: 2\n", encoding="utf-8")
     options = SubmissionOptions(tmp_path, source, bootstrap, "image@sha256:" + "a" * 64, "gpu", 50, "trial", config)
 
-    class Storage:
-        def __init__(self) -> None:
-            self.writes: dict[str, bytes] = {}
-            self.bucket = "private"
-            self.client = self
-
-        @staticmethod
-        def head_object(*, Bucket: str, Key: str) -> None:  # ruff: ignore[non-lowercase-parameter-name] - S3 API keyword names.
-            assert (Bucket, Key) == ("private", "datasets/v1/data.bin")
-
-        @staticmethod
-        def generate_presigned_url(operation: str, *, Params: dict[str, str], ExpiresIn: int) -> str:  # ruff: ignore[non-lowercase-parameter-name] - S3 API keyword names.
-            del ExpiresIn
-            return f"https://example.invalid/{operation}/{Params['Key']}"
-
-        @staticmethod
-        def run_prefix(_run_id: str) -> str:
-            return "runs/run-1/"
-
-        def put(self, key: str, data: bytes, *, content_type: str = "application/octet-stream") -> None:
-            del content_type
-            self.writes[key] = data
-
-        @staticmethod
-        def presign(_key: str, *, operation: str, expires_seconds: int) -> str:
-            del operation, expires_seconds
-            return "https://example.invalid/signed"
-
-    storage = Storage()
+    storage = _SubmissionStorage()
     created: list[dict[str, object]] = []
 
     def create(_client: object, **kwargs: object) -> str:
@@ -133,12 +149,14 @@ def test_submission_adds_optional_dataset_manifest_to_pod_config(
     # WHEN the run is submitted
     with httpx.Client() as client:
         _run_id, pod_id = submit_run(
-            cast("RunStorage", storage),
+            cast("StorageProvider", storage),
             client,
             options,
             api_key="key",
             max_runtime_seconds=600,
-            dataset=R2Dataset("v1/data.bin", "datasets/"),
+            dataset=R2Dataset.from_settings(
+                DatasetSettings(prefix="datasets", selector="v1/data.bin"), cast("StorageProvider", storage)
+            ),
         )
 
     # THEN dataset metadata stays out of ordinary run records and reaches only the Pod config

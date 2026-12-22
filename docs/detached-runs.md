@@ -30,7 +30,7 @@ runpod-cli runs delete <run-id>
 
 ## Configuration and retention
 
-Set `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell or selected dotenv file. The Pod image must be digest pinned, include Python, POSIX `sh`, and support overriding the container command with `args`.
+Set `RUNPOD_API_KEY`, `RUNPOD_IMAGE`, `RUNPOD_GPU_TYPE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the shell or selected dotenv file. `R2_OUTPUT_BUCKET` and `R2_DATASET_BUCKET` can select separate buckets and each falls back to `R2_BUCKET`. `RUNPOD_OUTPUT_STORAGE_PROVIDER` defaults to `r2`. The Pod image must be digest pinned, include Python, POSIX `sh`, and support overriding the container command with `args`.
 
 ### Cloudflare R2 setup
 
@@ -38,7 +38,7 @@ V1 uses Cloudflare R2 through its S3-compatible API. Create a private bucket, th
 
 Configure an R2 lifecycle rule for the `runs/` prefix to expire objects after 30 days. Explicit download-and-delete removes objects sooner. R2 lifecycle deletion is asynchronous and may take up to 24 hours after expiry. Storage and requests have free allowances and R2 has no egress charge; actual charges depend on account usage and [current R2 pricing](https://developers.cloudflare.com/r2/pricing/). Cloudflare's [S3 API setup](https://developers.cloudflare.com/r2/get-started/s3/) documents the token and endpoint steps.
 
-The provider independent `RunStorage` implements object operations; `R2Storage` supplies Cloudflare endpoint and credential configuration. A future backend can subclass `RunStorage` and provide its own configuration class method.
+`StorageProvider` defines the object operations used by both dataset and output workflows. `RunStorage` implements them for S3-compatible clients, and `R2Storage` supplies Cloudflare endpoint and credential configuration. Dataset source settings and output storage settings are separate; both currently default to R2.
 
 The single `PutObject` path is limited to 5 GiB minus 5 MiB (4.995 GiB) per input bundle or result archive. That matches Cloudflare's documented single-request ceiling; the value is not an extra workload cap. Larger results need multipart upload orchestration, such as scoped temporary credentials or presigned URLs for each part, plus abort and expiry handling. [R2 limits](https://developers.cloudflare.com/r2/platform/limits/)
 

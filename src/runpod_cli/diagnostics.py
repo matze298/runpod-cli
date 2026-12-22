@@ -6,7 +6,6 @@ from pathlib import Path
 
 import httpx
 
-from runpod_cli.datasets.r2 import R2Dataset
 from runpod_cli.errors import SubmissionInputError, SubmissionRuntimeError
 from runpod_cli.experiments import load_experiment
 from runpod_cli.images import is_digest_pinned
@@ -15,7 +14,7 @@ from runpod_cli.runpod.catalog import ResourceKind, RunpodCatalog
 from runpod_cli.runpod.read_api import RunpodReadAPI
 
 
-def check_configuration(  # ruff: ignore[complex-structure] - dataset checks depend on optional experiment settings.
+def check_configuration(
     project_dir: Path,
     env: Mapping[str, str],
     client: httpx.Client,
@@ -32,7 +31,6 @@ def check_configuration(  # ruff: ignore[complex-structure] - dataset checks dep
     gpu = env.get("RUNPOD_GPU_TYPE", "").strip()
     image = env.get("RUNPOD_IMAGE", "")
     experiment_error: str | None = None
-    dataset_prefix_error: str | None = None
     resolved = None
     if experiment is not None:
         try:
@@ -46,13 +44,14 @@ def check_configuration(  # ruff: ignore[complex-structure] - dataset checks dep
             image = resolved.image_ref
         except SubmissionInputError as error:
             experiment_error = str(error)
-    if resolved is not None and resolved.dataset is not None:
-        try:
-            R2Dataset.from_environment(resolved.dataset, env)
-        except SubmissionInputError as error:
-            dataset_prefix_error = str(error)
+    output_bucket = env.get("R2_OUTPUT_BUCKET", "").strip() or env.get("R2_BUCKET", "").strip()
     storage_configured = all(
-        env.get(key, "").strip() for key in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+        env.get(key, "").strip() for key in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
+    ) and bool(output_bucket)
+    dataset_storage_configured = bool(
+        (resolved.dataset.bucket if resolved is not None and resolved.dataset is not None else None)
+        or env.get("R2_DATASET_BUCKET", "").strip()
+        or env.get("R2_BUCKET", "").strip()
     )
     checks: dict[str, str | None] = {
         "Local uv": None if shutil.which("uv") else "uv not found on PATH",
@@ -68,8 +67,8 @@ def check_configuration(  # ruff: ignore[complex-structure] - dataset checks dep
     }
     if experiment is not None:
         checks["Experiment"] = experiment_error
-        if dataset_prefix_error is not None:
-            checks["Dataset prefix"] = dataset_prefix_error
+        if resolved is not None and resolved.dataset is not None and not dataset_storage_configured:
+            checks["Dataset storage"] = "Set R2_DATASET_BUCKET or R2_BUCKET for the selected dataset."
     if not key:
         return checks
 

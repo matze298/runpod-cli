@@ -21,9 +21,9 @@ from runpod_cli.submission import validate_project_artifacts
 if TYPE_CHECKING:
     import httpx
 
-    from runpod_cli.datasets.r2 import R2Dataset
+    from runpod_cli.datasets.base import DatasetProvider
     from runpod_cli.options import SubmissionOptions
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
 
 
 UPLOAD_GRACE_SECONDS = 1800
@@ -31,13 +31,13 @@ MAX_PRESIGN_SECONDS = 604800
 
 
 def submit_run(  # ruff: ignore[too-many-parameters] - dataset is an optional submission input.
-    storage: RunStorage,
+    storage: StorageProvider,
     api_client: httpx.Client,
     options: SubmissionOptions,
     *,
     api_key: str,
     max_runtime_seconds: int,
-    dataset: R2Dataset | None = None,
+    dataset: DatasetProvider | None = None,
 ) -> tuple[str, str]:
     """Upload a run bundle and create its bounded Pod.
 
@@ -67,16 +67,20 @@ def submit_run(  # ruff: ignore[too-many-parameters] - dataset is an optional su
         "image": options.image_ref,
         "gpu_type": options.gpu_type_id,
     }
+    dataset_plan = (
+        dataset.prepare_for_run(run_id=run_id, expires_seconds=lifetime, run_storage=storage)
+        if dataset is not None
+        else None
+    )
     input_bundle = package_run_inputs(
-        options.source_archive_path,
-        options.bootstrap_script_path,
-        options.experiment_config_path,
-        dataset_staging=dataset is not None,
+        source_archive=options.source_archive_path,
+        bootstrap_script=options.bootstrap_script_path,
+        experiment_config_path=options.experiment_config_path,
+        dataset_staging=dataset_plan is not None and dataset_plan.manifest_url is not None,
     )
     if len(input_bundle) > MAX_SINGLE_UPLOAD_BYTES:
         message = "Input bundle exceeds R2's 4.995 GiB single-upload limit."
         raise SubmissionError(message)
-    dataset_manifest_url = dataset.create_manifest_url(storage, run_id, lifetime) if dataset else None
     storage.put(f"{prefix}request.json", json.dumps(record, sort_keys=True).encode(), content_type="application/json")
     storage.put(input_key, input_bundle, content_type="application/gzip")
     input_url = storage.presign(input_key, operation="get_object", expires_seconds=lifetime)
@@ -91,8 +95,10 @@ def submit_run(  # ruff: ignore[too-many-parameters] - dataset is an optional su
         config["has_experiment_config"] = True
         config["experiment_name"] = options.experiment
         config["experiment_config_sha256"] = hashlib.sha256(options.experiment_config_path.read_bytes()).hexdigest()
-    if dataset_manifest_url:
-        config["dataset_manifest_url"] = dataset_manifest_url
+    if dataset_plan is not None:
+        config["dataset_path"] = dataset_plan.pod_path
+        if dataset_plan.manifest_url is not None:
+            config["dataset_manifest_url"] = dataset_plan.manifest_url
     pod_name = f"runpod-cli-{run_id}"
     now = datetime.now(UTC)
     pod_id = create_run_pod(

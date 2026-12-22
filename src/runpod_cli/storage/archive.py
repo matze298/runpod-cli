@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
 
 
 MAX_SINGLE_UPLOAD_BYTES = 5 * 1024**3 - 5 * 1024**2
@@ -47,7 +47,7 @@ def package_run_inputs(
 
 
 def download_run_result_from_storage(
-    storage: RunStorage,
+    storage: StorageProvider,
     run_id: str,
     output_parent: Path,
     *,

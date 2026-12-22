@@ -2,16 +2,62 @@
 
 from __future__ import annotations
 
-from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] - Pydantic needs this annotation at runtime.
-from typing import TYPE_CHECKING, Annotated
+from pathlib import (
+    Path,
+    PurePosixPath,
+)
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from runpod_cli.errors import SubmissionInputError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+
+class DatasetSettings(BaseModel):
+    """Independent provider and location settings for experiment input data."""
+
+    provider: Literal["r2"] = "r2"
+    selector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    prefix: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    bucket: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
+
+    @field_validator("selector", "prefix")
+    @classmethod
+    def require_relative_path(cls, value: str) -> str:
+        """Keep the R2 dataset prefix and selection relative.
+
+        Returns:
+            The validated path.
+
+        Raises:
+            ValueError: The path is absolute or contains a parent component.
+        """
+        path = PurePosixPath(value)
+        if path.is_absolute() or ".." in path.parts:
+            msg = "Dataset prefix and selector must be relative paths."
+            raise ValueError(msg)
+        return value
+
+    @field_validator("prefix")
+    @classmethod
+    def keep_run_objects_out_of_datasets(cls, value: str) -> str:
+        """Keep dataset configuration outside the run object namespace.
+
+        Returns:
+            The validated prefix.
+
+        Raises:
+            ValueError: The prefix selects run metadata.
+        """
+        prefix = value.strip().rstrip("/")
+        if prefix == "runs" or prefix.startswith("runs/"):
+            msg = "Dataset prefix must stay outside runs/."
+            raise ValueError(msg)
+        return value
 
 
 class ExperimentConfig(BaseModel):
@@ -27,7 +73,7 @@ class ExperimentConfig(BaseModel):
     gpu_type_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(alias="gpu")
     container_disk_gb: int = Field(default=50, ge=1)
     max_runtime_minutes: int = Field(default=360, ge=1)
-    dataset: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
+    dataset: DatasetSettings | None = None
 
 
 def load_experiment(  # ruff: ignore[too-many-parameters] - these are the CLI and environment values for profile resolution.

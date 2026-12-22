@@ -128,7 +128,7 @@ def run_bootstrap(  # ruff: ignore[too-many-parameters, too-many-positional-para
         return process.wait(), timed_out
 
 
-def run_with_dataset(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - mirrors bootstrap inputs plus two dataset inputs.
+def run_bootstrap_with_dataset(  # ruff: ignore[too-many-parameters, too-many-positional-parameters] - mirrors bootstrap inputs plus two dataset inputs.
     project: Path,
     bootstrap: Path,
     stdout_path: Path,
@@ -188,16 +188,19 @@ def run(config: dict[str, object], input_bundle: Path) -> int:
         if config.get("has_experiment_config") is True:
             environment["RUNPOD_EXPERIMENT_CONFIG"] = str(root / "experiment.yaml")
         dataset_manifest_url = config.get("dataset_manifest_url")
+        dataset_path = config.get("dataset_path")
+        if dataset_path is not None:
+            environment["RUNPOD_DATASET_PATH"] = str(dataset_path)
         if dataset_manifest_url:
-            code, timed_out = run_with_dataset(
-                project,
-                root / "bootstrap.sh",
-                stdout_path,
-                stderr_path,
-                runtime,
-                environment,
-                str(dataset_manifest_url),
-                Path("/runpod-datasets") / str(config["run_id"]),
+            code, timed_out = run_bootstrap_with_dataset(
+                project=project,
+                bootstrap=root / "bootstrap.sh",
+                stdout_path=stdout_path,
+                stderr_path=stderr_path,
+                runtime=runtime,
+                environment=environment,
+                manifest_url=str(dataset_manifest_url),
+                dataset_path=Path(str(dataset_path)),
             )
         else:
             code, timed_out = run_bootstrap(

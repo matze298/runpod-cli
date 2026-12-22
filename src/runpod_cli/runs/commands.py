@@ -16,15 +16,26 @@ from runpod_cli.errors import SubmissionRuntimeError
 from runpod_cli.runpod.read_api import RunpodReadAPI
 from runpod_cli.runs.logs import stream_pod_logs
 from runpod_cli.storage.archive import download_run_result_from_storage
-from runpod_cli.storage.r2 import R2Storage
+from runpod_cli.storage.factory import create_storage_provider
+from runpod_cli.storage.settings import OutputStorageSettings
 
 if TYPE_CHECKING:
-    from runpod_cli.storage.backend import RunStorage
+    from runpod_cli.storage.provider import StorageProvider
 
 app = typer.Typer(help="List and retrieve detached runs.")
 
 
-def _read_request(storage: RunStorage, run_id: str) -> dict[str, object]:
+def _output_storage() -> StorageProvider:
+    """Build the configured provider for durable run outputs.
+
+    Returns:
+        The storage provider for output objects.
+    """
+    environment = dict(os.environ)
+    return create_storage_provider(OutputStorageSettings.from_environment(environment), environment)
+
+
+def _read_request(storage: StorageProvider, run_id: str) -> dict[str, object]:
     """Read and validate the run request record.
 
     Returns:
@@ -64,7 +75,7 @@ def watch(run_id: str) -> None:
     Raises:
         BadParameter: Required Runpod credentials are missing.
     """
-    storage = R2Storage.from_environment()
+    storage = _output_storage()
     api_key = os.environ.get("RUNPOD_API_KEY", "").strip()
     if not api_key:
         message = "Set RUNPOD_API_KEY with pods:read scope to stream this run."
@@ -81,7 +92,7 @@ def watch(run_id: str) -> None:
 @app.command("list-stored")
 def list_stored_runs() -> None:
     """List detached run records stored in R2."""
-    storage = R2Storage.from_environment()
+    storage = _output_storage()
     table = Table(title="Detached Runpod runs")
     for column in ("Run ID", "Pod ID", "Status", "Created"):
         table.add_column(column)
@@ -100,7 +111,7 @@ def status(run_id: str) -> None:
     Raises:
         BadParameter: Required Runpod credentials are missing.
     """
-    storage = R2Storage.from_environment()
+    storage = _output_storage()
     if storage.exists(f"{storage.run_prefix(run_id)}result.tar.gz"):
         typer.echo(f"{run_id}: COMPLETE")
         return
@@ -128,7 +139,7 @@ def download(
     ),
 ) -> None:
     """Verify and download a result archive."""
-    storage = R2Storage.from_environment()
+    storage = _output_storage()
     target = download_run_result_from_storage(storage, run_id, output_dir, delete_after_download=delete)
     typer.echo(f"Downloaded {run_id} to {target}")
     if delete:
@@ -146,7 +157,7 @@ def delete(
     Raises:
         Abort: The confirmation was declined.
     """
-    storage = R2Storage.from_environment()
+    storage = _output_storage()
     if not yes and not typer.confirm(f"Delete all cloud objects for run {run_id}?"):
         raise typer.Abort
     removed = storage.delete_run(run_id)
